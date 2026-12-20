@@ -1,0 +1,264 @@
+import AppKit
+import QuartzCore
+
+/// Frameless capsule-shaped floating HUD panel centered at the bottom of the screen.
+/// Uses NSPanel (.nonactivatingPanel) + NSVisualEffectView (.hudWindow), height 56px, corner radius 28px.
+@MainActor
+public final class FloatingHUDPanel {
+    private static let panelHeight: CGFloat = 56
+    private static let cornerRadius: CGFloat = 28
+    private static let minTextWidth: CGFloat = 160
+    private static let maxTextWidth: CGFloat = 560
+    private static let leftPadding: CGFloat = 16
+    private static let interItemSpacing: CGFloat = 12
+    private static let rightPadding: CGFloat = 20
+    private static let bottomMargin: CGFloat = 88
+
+    private static let entryDuration: TimeInterval = 0.35
+    private static let resizeDuration: TimeInterval = 0.25
+    private static let exitDuration: TimeInterval = 0.22
+
+    private let panel: NSPanel
+    private let effectView: NSVisualEffectView
+    private let waveformView: WaveformView
+    private let textLabel: NSTextField
+
+    private var currentTextWidth: CGFloat = FloatingHUDPanel.minTextWidth
+    private var isShowing = false
+    private var hideGeneration = 0
+
+    public init() {
+        let initialWidth = Self.totalWidth(forTextWidth: Self.minTextWidth)
+        let initialRect = NSRect(x: 0, y: 0, width: initialWidth, height: Self.panelHeight)
+
+        let panel = NSPanel(
+            contentRect: initialRect,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.isFloatingPanel = true
+        panel.level = .floating
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isMovable = false
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+
+        let effectView = NSVisualEffectView(frame: initialRect)
+        effectView.material = .hudWindow
+        effectView.blendingMode = .behindWindow
+        effectView.state = .active
+        effectView.autoresizingMask = [.width, .height]
+        effectView.wantsLayer = true
+        effectView.layer?.cornerRadius = Self.cornerRadius
+        effectView.layer?.masksToBounds = true
+        effectView.layer?.borderWidth = 0.75
+        effectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+
+        let waveformView = WaveformView(frame: NSRect(
+            x: Self.leftPadding,
+            y: (Self.panelHeight - WaveformView.preferredSize.height) / 2.0,
+            width: WaveformView.preferredSize.width,
+            height: WaveformView.preferredSize.height
+        ))
+
+        let textLabel = NSTextField(labelWithString: "")
+        textLabel.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+        textLabel.textColor = NSColor.labelColor
+        textLabel.lineBreakMode = .byTruncatingHead
+        textLabel.maximumNumberOfLines = 1
+        textLabel.usesSingleLineMode = true
+        textLabel.alignment = .left
+        textLabel.backgroundColor = .clear
+        textLabel.isBezeled = false
+        textLabel.isEditable = false
+        textLabel.isSelectable = false
+        textLabel.cell?.truncatesLastVisibleLine = true
+
+        let labelX = Self.leftPadding + WaveformView.preferredSize.width + Self.interItemSpacing
+        let labelHeight: CGFloat = 22
+        textLabel.frame = NSRect(
+            x: labelX,
+            y: (Self.panelHeight - labelHeight) / 2.0,
+            width: Self.minTextWidth,
+            height: labelHeight
+        )
+        textLabel.autoresizingMask = [.width]
+
+        effectView.addSubview(waveformView)
+        effectView.addSubview(textLabel)
+        panel.contentView = effectView
+
+        self.panel = panel
+        self.effectView = effectView
+        self.waveformView = waveformView
+        self.textLabel = textLabel
+    }
+
+    public func showRecording(placeholder: String = "Listening...") {
+        hideGeneration += 1
+        currentTextWidth = Self.minTextWidth
+        textLabel.stringValue = placeholder
+        textLabel.textColor = NSColor.secondaryLabelColor
+
+        let targetFrame = centeredFrame(forTextWidth: Self.minTextWidth)
+        panel.setFrame(targetFrame, display: true)
+        waveformView.startAnimating()
+        waveformView.setMode(.recording)
+
+        guard let layer = effectView.layer else {
+            panel.alphaValue = 1.0
+            panel.orderFrontRegardless()
+            isShowing = true
+            return
+        }
+
+        // Animate scale from visual center without mutating anchorPoint (preserves autoresizing alignment)
+        layer.removeAllAnimations()
+        let startTransform = centeredScaleTransform(scale: 0.86, bounds: effectView.bounds)
+        layer.transform = startTransform
+        panel.alphaValue = 0.0
+        panel.orderFrontRegardless()
+        isShowing = true
+
+        // 0.35s entry spring animation
+        let spring = CASpringAnimation(keyPath: "transform")
+        spring.fromValue = NSValue(caTransform3D: startTransform)
+        spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+        spring.mass = 0.8
+        spring.stiffness = 280
+        spring.damping = 20
+        spring.initialVelocity = 2.0
+        spring.duration = Self.entryDuration
+        spring.fillMode = .forwards
+        spring.isRemovedOnCompletion = true
+
+        layer.transform = CATransform3DIdentity
+        layer.add(spring, forKey: "hudEntrySpring")
+
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.entryDuration * 0.65
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            panel.animator().alphaValue = 1.0
+        }
+    }
+
+    public func updateAudioLevel(_ normalizedRMS: Double) {
+        waveformView.setAudioLevel(normalizedRMS)
+    }
+
+    public func updateTranscript(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            textLabel.stringValue = "Listening..."
+            textLabel.textColor = NSColor.secondaryLabelColor
+            animateWidthIfNeeded(for: "Listening...")
+        } else {
+            textLabel.stringValue = trimmed
+            textLabel.textColor = NSColor.labelColor
+            animateWidthIfNeeded(for: trimmed)
+        }
+    }
+
+    public func showRefining() {
+        waveformView.setMode(.refining)
+        textLabel.stringValue = "Refining..."
+        textLabel.textColor = NSColor.secondaryLabelColor
+        animateWidthIfNeeded(for: "Refining...")
+    }
+
+    public func hide(completion: (() -> Void)? = nil) {
+        guard isShowing else {
+            completion?()
+            return
+        }
+        isShowing = false
+        hideGeneration += 1
+        let expectedGeneration = hideGeneration
+
+        waveformView.stopAnimating()
+
+        guard let layer = effectView.layer else {
+            panel.orderOut(nil)
+            completion?()
+            return
+        }
+
+        layer.removeAllAnimations()
+
+        // 0.22s exit scale + fade animation from visual center
+        let endTransform = centeredScaleTransform(scale: 0.88, bounds: effectView.bounds)
+        let scaleOut = CABasicAnimation(keyPath: "transform")
+        scaleOut.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+        scaleOut.toValue = NSValue(caTransform3D: endTransform)
+        scaleOut.duration = Self.exitDuration
+        scaleOut.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        scaleOut.fillMode = .forwards
+        scaleOut.isRemovedOnCompletion = false
+        layer.add(scaleOut, forKey: "hudExitScale")
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.exitDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self = self, self.hideGeneration == expectedGeneration else { return }
+                self.panel.orderOut(nil)
+                self.effectView.layer?.removeAllAnimations()
+                self.effectView.layer?.transform = CATransform3DIdentity
+                self.panel.alphaValue = 1.0
+                completion?()
+            }
+        })
+    }
+
+    private func animateWidthIfNeeded(for text: String) {
+        let font = textLabel.font ?? NSFont.systemFont(ofSize: 15, weight: .medium)
+        let measured = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 12
+        let targetTextWidth = max(Self.minTextWidth, min(Self.maxTextWidth, measured))
+
+        guard abs(targetTextWidth - currentTextWidth) > 2 else { return }
+        currentTextWidth = targetTextWidth
+
+        let targetFrame = centeredFrame(forTextWidth: targetTextWidth)
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = Self.resizeDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            panel.animator().setFrame(targetFrame, display: true)
+        }
+    }
+
+    private static func totalWidth(forTextWidth textWidth: CGFloat) -> CGFloat {
+        leftPadding + WaveformView.preferredSize.width + interItemSpacing + textWidth + rightPadding
+    }
+
+    private func centeredFrame(forTextWidth textWidth: CGFloat) -> NSRect {
+        let width = Self.totalWidth(forTextWidth: textWidth)
+        let screen = activeScreen()
+        let visibleFrame = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let x = round(visibleFrame.midX - width / 2.0)
+        let y = round(visibleFrame.minY + Self.bottomMargin)
+        return NSRect(x: x, y: y, width: width, height: Self.panelHeight)
+    }
+
+    private func activeScreen() -> NSScreen? {
+        let mouseLocation = NSEvent.mouseLocation
+        return NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) ?? NSScreen.main
+    }
+
+    private func centeredScaleTransform(scale: CGFloat, bounds: CGRect) -> CATransform3D {
+        let cx = bounds.midX
+        let cy = bounds.midY
+        var t = CATransform3DIdentity
+        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DScale(t, scale, scale, 1.0)
+        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        return t
+    }
+}
