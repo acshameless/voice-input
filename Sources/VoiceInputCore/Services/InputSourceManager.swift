@@ -53,8 +53,10 @@ public enum InputSourceManager {
         return isCJKMetadata(sourceID: sourceID, languages: languages, isASCIICapable: asciiCapable)
     }
 
-    /// Pure metadata helper for CJK input source detection (also unit-testable).
+    /// Pure metadata helper for CJK input source detection (only CJK languages and known CJK IME IDs;
+    /// non-CJK non-ASCII layouts such as Arabic/Hebrew are NOT misclassified as CJK).
     public static func isCJKMetadata(sourceID: String, languages: [String], isASCIICapable: Bool) -> Bool {
+        _ = isASCIICapable
         for lang in languages {
             let lower = lang.lowercased()
             if lower.hasPrefix("zh") || lower.hasPrefix("ja") || lower.hasPrefix("ko") {
@@ -67,7 +69,7 @@ public enum InputSourceManager {
             return true
         }
 
-        return !isASCIICapable
+        return false
     }
 
     public static func findASCIIInputSource() -> TISInputSource? {

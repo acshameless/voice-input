@@ -3,30 +3,32 @@ import Foundation
 
 @MainActor
 public final class AppDelegate: NSObject, NSApplicationDelegate {
-    private enum SessionState {
-        case idle
-        case recording
-        case refining
-    }
-
     private let settings = AppSettings.shared
     private let fnMonitor = FnKeyMonitor()
     private let speechService = SpeechRecognizerService()
     private let textInjector = TextInjector()
     private let llmRefiner = LLMRefiner()
+    private let focusTracker = WorkspaceFocusTracker()
 
     private var hudPanel: FloatingHUDPanel!
     private var menuBar: MenuBarController!
+    private var sessionController: DictationSessionController!
     private var settingsWindowController: LLMSettingsWindowController?
     private var accessibilityPollTimer: Timer?
-
-    private var state: SessionState = .idle
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         setupHiddenEditMenu()
 
         hudPanel = FloatingHUDPanel()
         menuBar = MenuBarController(settings: settings)
+        sessionController = DictationSessionController(
+            settings: settings,
+            speechService: speechService,
+            textInjector: textInjector,
+            llmRefiner: llmRefiner,
+            focusTracker: focusTracker,
+            hud: hudPanel
+        )
 
         bindCallbacks()
         startPermissionsAndMonitor()
@@ -35,7 +37,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_ notification: Notification) {
         accessibilityPollTimer?.invalidate()
         fnMonitor.stop()
-        speechService.cancelRecording()
+        sessionController?.handleFnCancel()
     }
 
     /// Provides standard Edit shortcuts (Cmd+A/C/V/X/Z) in LSUIElement windows such as Settings.
@@ -57,38 +59,39 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func bindCallbacks() {
         fnMonitor.onFnDown = { [weak self] in
-            self?.handleFnDown()
+            self?.handleFnDownWithPermissionCheck()
         }
 
         fnMonitor.onFnUp = { [weak self] in
-            self?.handleFnUp()
+            _ = self?.sessionController.handleFnUp()
         }
 
         fnMonitor.onFnCancel = { [weak self] in
-            self?.handleFnCancel()
+            self?.sessionController.handleFnCancel()
         }
 
-        speechService.onPartialResult = { [weak self] text in
-            guard let self = self, self.state == .recording else { return }
-            self.hudPanel.updateTranscript(text)
+        sessionController.onStatusMessage = { [weak self] message in
+            self?.menuBar.setNotice(message)
         }
 
-        speechService.onAudioLevel = { [weak self] level in
-            guard let self = self, self.state == .recording else { return }
-            self.hudPanel.updateAudioLevel(level)
-        }
-
-        speechService.onError = { [weak self] error in
-            guard let self = self, self.state == .recording else { return }
-            NSLog("VoiceInput speech error: \(error.localizedDescription)")
+        sessionController.onStateChanged = { [weak self] state in
+            self?.syncMenuBarStatus(for: state)
         }
 
         menuBar.onOpenLLMSettings = { [weak self] in
             self?.openLLMSettings()
         }
 
-        menuBar.onRequestPermissions = { [weak self] in
-            self?.promptForPermissions()
+        menuBar.onOpenAccessibilitySettings = { [weak self] in
+            self?.openPrivacySettings(anchor: "Privacy_Accessibility", promptAccessibility: true)
+        }
+
+        menuBar.onOpenMicrophoneSettings = { [weak self] in
+            self?.openPrivacySettings(anchor: "Privacy_Microphone", promptAccessibility: false)
+        }
+
+        menuBar.onOpenSpeechSettings = { [weak self] in
+            self?.openPrivacySettings(anchor: "Privacy_SpeechRecognition", promptAccessibility: false)
         }
 
         menuBar.onQuit = {
@@ -99,7 +102,33 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func startPermissionsAndMonitor() {
         Task { @MainActor [weak self] in
             _ = await SpeechRecognizerService.requestPermissions()
+            self?.refreshPermissionWarnings()
             self?.tryStartFnMonitor(promptIfNeeded: true)
+        }
+    }
+
+    private func refreshPermissionWarnings() {
+        let states = SpeechRecognizerService.currentPermissionStates()
+        let axMissing = !FnKeyMonitor.isAccessibilityGranted(prompt: false)
+        let micMissing = states.microphone != .authorized
+        let speechMissing = states.speech != .authorized
+
+        menuBar.setPermissionWarnings(
+            accessibility: axMissing,
+            microphone: micMissing,
+            speech: speechMissing
+        )
+
+        if case .idle = sessionController.state {
+            if axMissing {
+                menuBar.setStatus(.missingPermission("Accessibility Permission Needed"))
+            } else if micMissing {
+                menuBar.setStatus(.missingPermission("Microphone Permission Needed"))
+            } else if speechMissing {
+                menuBar.setStatus(.missingPermission("Speech Recognition Permission Needed"))
+            } else {
+                menuBar.setStatus(.idle)
+            }
         }
     }
 
@@ -108,9 +137,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if trusted && fnMonitor.start() {
             accessibilityPollTimer?.invalidate()
             accessibilityPollTimer = nil
-            menuBar.setStatus(.idle)
+            refreshPermissionWarnings()
         } else {
-            menuBar.setStatus(.missingAccessibility)
+            refreshPermissionWarnings()
             startAccessibilityPolling()
         }
     }
@@ -123,18 +152,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 if FnKeyMonitor.isAccessibilityGranted(prompt: false), self.fnMonitor.start() {
                     self.accessibilityPollTimer?.invalidate()
                     self.accessibilityPollTimer = nil
-                    self.menuBar.setStatus(.idle)
+                    self.refreshPermissionWarnings()
                 }
             }
         }
     }
 
-    private func promptForPermissions() {
-        _ = FnKeyMonitor.isAccessibilityGranted(prompt: true)
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+    private func openPrivacySettings(anchor: String, promptAccessibility: Bool) {
+        if promptAccessibility {
+            _ = FnKeyMonitor.isAccessibilityGranted(prompt: true)
+            startAccessibilityPolling()
+        }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
             NSWorkspace.shared.open(url)
         }
-        startAccessibilityPolling()
     }
 
     private func openLLMSettings() {
@@ -148,75 +179,43 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowController?.showWindowAndFocus()
     }
 
-    private func handleFnDown() {
-        guard state == .idle else { return }
-
-        let perms = SpeechRecognizerService.currentPermissions()
-        guard perms.microphone && perms.speech else {
-            Task { @MainActor in
+    private func handleFnDownWithPermissionCheck() {
+        let states = SpeechRecognizerService.currentPermissionStates()
+        if states.microphone == .notDetermined || states.speech == .notDetermined {
+            Task { @MainActor [weak self] in
                 _ = await SpeechRecognizerService.requestPermissions()
+                self?.refreshPermissionWarnings()
             }
             return
         }
 
-        do {
-            try speechService.startRecording(language: settings.language)
-            state = .recording
-            menuBar.setStatus(.recording)
-            hudPanel.showRecording(placeholder: "Listening...")
-        } catch {
-            NSLog("VoiceInput failed to start recording: \(error.localizedDescription)")
-            state = .idle
-            menuBar.setStatus(.idle)
+        if states.microphone == .denied {
+            refreshPermissionWarnings()
+            menuBar.setNotice("Microphone permission denied")
+            hudPanel.showTemporaryNotice("Microphone permission denied")
+            return
         }
+
+        if states.speech == .denied {
+            refreshPermissionWarnings()
+            menuBar.setNotice("Speech Recognition permission denied")
+            hudPanel.showTemporaryNotice("Speech permission denied")
+            return
+        }
+
+        sessionController.handleFnDown()
     }
 
-    private func handleFnUp() {
-        guard state == .recording else { return }
-
-        Task { @MainActor [weak self] in
-            guard let self = self else { return }
-            let rawText = await self.speechService.stopRecording()
-
-            guard !rawText.isEmpty else {
-                self.hudPanel.hide()
-                self.state = .idle
-                self.menuBar.setStatus(.idle)
-                return
-            }
-
-            var finalText = rawText
-            if self.settings.shouldUseLLM {
-                self.state = .refining
-                self.menuBar.setStatus(.refining)
-                self.hudPanel.showRefining()
-
-                do {
-                    finalText = try await self.llmRefiner.refine(
-                        text: rawText,
-                        baseURL: self.settings.llmBaseURL,
-                        apiKey: self.settings.llmAPIKey,
-                        model: self.settings.llmModel
-                    )
-                } catch {
-                    NSLog("VoiceInput LLM refinement failed (falling back to raw text): \(error.localizedDescription)")
-                    finalText = rawText
-                }
-            }
-
-            self.hudPanel.hide()
-            await self.textInjector.inject(finalText)
-
-            self.state = .idle
-            self.menuBar.setStatus(.idle)
+    private func syncMenuBarStatus(for state: DictationSessionController.SessionState) {
+        switch state {
+        case .idle:
+            refreshPermissionWarnings()
+        case .recording(_, let language):
+            menuBar.setStatus(.recording(language: language))
+        case .stopping:
+            menuBar.setStatus(.stopping)
+        case .refining:
+            menuBar.setStatus(.refining)
         }
-    }
-
-    private func handleFnCancel() {
-        guard state == .recording else { return }
-        speechService.cancelRecording()
-        hudPanel.hide()
-        state = .idle
-        menuBar.setStatus(.idle)
     }
 }

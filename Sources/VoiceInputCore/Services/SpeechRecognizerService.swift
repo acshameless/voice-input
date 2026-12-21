@@ -22,23 +22,74 @@ public enum SpeechServiceError: LocalizedError {
     }
 }
 
-public final class SpeechRecognizerService {
-    public var onPartialResult: ((String) -> Void)?
-    public var onAudioLevel: ((Double) -> Void)?
-    public var onError: ((Error) -> Void)?
+public struct SpeechRecognitionOutcome: Equatable, Sendable {
+    public let text: String
+    public let isFinal: Bool
+    public let timedOut: Bool
 
+    public init(text: String, isFinal: Bool, timedOut: Bool) {
+        self.text = text
+        self.isFinal = isFinal
+        self.timedOut = timedOut
+    }
+}
+
+public enum PermissionState: Equatable, Sendable {
+    case authorized
+    case notDetermined
+    case denied
+}
+
+public protocol SpeechRecognizing: AnyObject {
+    var onPartialResult: ((UInt64, String) -> Void)? { get set }
+    var onAudioLevel: ((UInt64, Double) -> Void)? { get set }
+    var onError: ((UInt64, Error) -> Void)? { get set }
+
+    func startRecording(language: RecognitionLanguage) throws -> UInt64
+    func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome
+    func cancelRecording(sessionID: UInt64?)
+}
+
+public final class SpeechRecognizerService: SpeechRecognizing {
+    public var onPartialResult: ((UInt64, String) -> Void)?
+    public var onAudioLevel: ((UInt64, Double) -> Void)?
+    public var onError: ((UInt64, Error) -> Void)?
+
+    private let stateQueue = DispatchQueue(label: "com.voiceinput.speech.state")
     private var audioEngine: AVAudioEngine?
     private var recognitionRequest: SFSpeechAudioBufferRecognitionRequest?
     private var recognitionTask: SFSpeechRecognitionTask?
     private var speechRecognizer: SFSpeechRecognizer?
 
-    private let stateQueue = DispatchQueue(label: "com.voiceinput.speech.state")
+    private var currentSessionID: UInt64 = 0
     private var latestTranscript: String = ""
     private var isRecording = false
-    private var finalResultContinuation: CheckedContinuation<String, Never>?
+    private var finalResultContinuation: CheckedContinuation<SpeechRecognitionOutcome, Never>?
     private var finalTimeoutWorkItem: DispatchWorkItem?
 
-    public init() {}
+    private let finalResultTimeoutSeconds: TimeInterval
+
+    public init(finalResultTimeoutSeconds: TimeInterval = 2.0) {
+        self.finalResultTimeoutSeconds = finalResultTimeoutSeconds
+    }
+
+    public static func currentPermissionStates() -> (microphone: PermissionState, speech: PermissionState) {
+        let mic: PermissionState
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: mic = .authorized
+        case .notDetermined: mic = .notDetermined
+        default: mic = .denied
+        }
+
+        let speech: PermissionState
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized: speech = .authorized
+        case .notDetermined: speech = .notDetermined
+        default: speech = .denied
+        }
+
+        return (mic, speech)
+    }
 
     public static func requestPermissions() async -> (microphone: Bool, speech: Bool) {
         let micGranted: Bool = await withCheckedContinuation { continuation in
@@ -71,14 +122,11 @@ public final class SpeechRecognizerService {
     }
 
     public static func currentPermissions() -> (microphone: Bool, speech: Bool) {
-        let mic = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
-        let speech = SFSpeechRecognizer.authorizationStatus() == .authorized
-        return (mic, speech)
+        let states = currentPermissionStates()
+        return (states.microphone == .authorized, states.speech == .authorized)
     }
 
-    public func startRecording(language: RecognitionLanguage) throws {
-        cleanupSync()
-
+    public func startRecording(language: RecognitionLanguage) throws -> UInt64 {
         let perms = Self.currentPermissions()
         guard perms.microphone else { throw SpeechServiceError.microphoneNotAuthorized }
         guard perms.speech else { throw SpeechServiceError.speechNotAuthorized }
@@ -88,24 +136,25 @@ public final class SpeechRecognizerService {
             throw SpeechServiceError.recognizerUnavailable(language.locale)
         }
 
+        // Clean up any previous session and allocate a new session generation under stateQueue
+        let (sessionID, staleContinuation): (UInt64, CheckedContinuation<SpeechRecognitionOutcome, Never>?) = stateQueue.sync {
+            let cont = cleanupLocked(cancelPendingContinuation: true)
+            currentSessionID &+= 1
+            if currentSessionID == 0 { currentSessionID = 1 }
+            latestTranscript = ""
+            isRecording = false
+            return (currentSessionID, cont)
+        }
+        staleContinuation?.resume(returning: SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false))
+
         let engine = AVAudioEngine()
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
 
-        stateQueue.sync {
-            self.latestTranscript = ""
-            self.isRecording = true
-        }
-
-        self.speechRecognizer = recognizer
-        self.audioEngine = engine
-        self.recognitionRequest = request
-
         let inputNode = engine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
         guard recordingFormat.sampleRate > 0, recordingFormat.channelCount > 0 else {
-            cleanupSync()
             throw SpeechServiceError.audioEngineFailed(
                 NSError(domain: "VoiceInput.Audio", code: -1, userInfo: [
                     NSLocalizedDescriptionKey: "Audio input device format is invalid (0 Hz or 0 channels)."
@@ -117,7 +166,8 @@ public final class SpeechRecognizerService {
             request.append(buffer)
             let level = Self.normalizedRMSLevel(from: buffer)
             DispatchQueue.main.async {
-                self?.onAudioLevel?(level)
+                guard let self = self, self.isActiveSession(sessionID) else { return }
+                self.onAudioLevel?(sessionID, level)
             }
         }
 
@@ -125,133 +175,204 @@ public final class SpeechRecognizerService {
         do {
             try engine.start()
         } catch {
-            cleanupSync()
+            inputNode.removeTap(onBus: 0)
+            engine.stop()
+            request.endAudio()
             throw SpeechServiceError.audioEngineFailed(error)
         }
 
-        recognitionTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+        let task = recognizer.recognitionTask(with: request) { [weak self] result, error in
             guard let self = self else { return }
 
             if let result = result {
                 let text = result.bestTranscription.formattedString
-                var shouldResolveContinuation: CheckedContinuation<String, Never>?
+                let isFinal = result.isFinal
 
-                self.stateQueue.sync {
+                let (isCurrent, contToResume): (Bool, CheckedContinuation<SpeechRecognitionOutcome, Never>?) = self.stateQueue.sync {
+                    guard self.currentSessionID == sessionID else {
+                        return (false, nil)
+                    }
                     self.latestTranscript = text
-                    if result.isFinal, let cont = self.finalResultContinuation {
+                    if isFinal, let cont = self.finalResultContinuation {
                         self.finalResultContinuation = nil
                         self.finalTimeoutWorkItem?.cancel()
                         self.finalTimeoutWorkItem = nil
-                        shouldResolveContinuation = cont
+                        return (true, cont)
                     }
+                    return (true, nil)
                 }
+
+                guard isCurrent else { return }
 
                 DispatchQueue.main.async {
-                    self.onPartialResult?(text)
+                    guard self.isActiveSession(sessionID) else { return }
+                    self.onPartialResult?(sessionID, text)
                 }
 
-                if let cont = shouldResolveContinuation {
-                    cont.resume(returning: text)
+                if let cont = contToResume {
+                    cont.resume(returning: SpeechRecognitionOutcome(
+                        text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                        isFinal: true,
+                        timedOut: false
+                    ))
                 }
             }
 
             if let error = error {
-                var shouldResolveContinuation: CheckedContinuation<String, Never>?
-                var transcript = ""
-                var stillRecording = false
-
-                self.stateQueue.sync {
-                    transcript = self.latestTranscript
-                    stillRecording = self.isRecording
+                let (shouldNotifyError, contToResume, fallbackText): (Bool, CheckedContinuation<SpeechRecognitionOutcome, Never>?, String) = self.stateQueue.sync {
+                    guard self.currentSessionID == sessionID else {
+                        return (false, nil, "")
+                    }
+                    let transcript = self.latestTranscript
                     if let cont = self.finalResultContinuation {
                         self.finalResultContinuation = nil
                         self.finalTimeoutWorkItem?.cancel()
                         self.finalTimeoutWorkItem = nil
-                        shouldResolveContinuation = cont
+                        return (false, cont, transcript)
                     }
+                    return (self.isRecording, nil, transcript)
                 }
 
-                if let cont = shouldResolveContinuation {
-                    cont.resume(returning: transcript)
-                } else if stillRecording {
+                if let cont = contToResume {
+                    cont.resume(returning: SpeechRecognitionOutcome(
+                        text: fallbackText.trimmingCharacters(in: .whitespacesAndNewlines),
+                        isFinal: false,
+                        timedOut: false
+                    ))
+                } else if shouldNotifyError {
                     DispatchQueue.main.async {
-                        self.onError?(error)
+                        guard self.isActiveSession(sessionID) else { return }
+                        self.onError?(sessionID, error)
                     }
                 }
             }
         }
+
+        // Only mark isRecording = true once engine & recognition task are established
+        stateQueue.sync {
+            guard self.currentSessionID == sessionID else {
+                engine.inputNode.removeTap(onBus: 0)
+                engine.stop()
+                request.endAudio()
+                task.cancel()
+                return
+            }
+            self.speechRecognizer = recognizer
+            self.audioEngine = engine
+            self.recognitionRequest = request
+            self.recognitionTask = task
+            self.isRecording = true
+        }
+
+        return sessionID
     }
 
-    public func stopRecording() async -> String {
-        let wasRecording: Bool = stateQueue.sync {
-            let current = isRecording
+    public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
+        let shouldWait: Bool = stateQueue.sync {
+            guard currentSessionID == sessionID, isRecording else {
+                return false
+            }
             isRecording = false
-            return current
+            if let engine = audioEngine {
+                engine.inputNode.removeTap(onBus: 0)
+                if engine.isRunning {
+                    engine.stop()
+                }
+            }
+            recognitionRequest?.endAudio()
+            return recognitionTask != nil
         }
 
-        guard wasRecording else {
-            return stateQueue.sync { latestTranscript }
+        guard shouldWait else {
+            return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
         }
 
-        // Stop capturing audio and signal end of stream
+        let timeoutSeconds = finalResultTimeoutSeconds
+        let outcome: SpeechRecognitionOutcome = await withCheckedContinuation { continuation in
+            var immediateOutcome: SpeechRecognitionOutcome?
+
+            stateQueue.sync {
+                guard self.currentSessionID == sessionID, self.recognitionTask != nil else {
+                    immediateOutcome = SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
+                    return
+                }
+
+                self.finalResultContinuation = continuation
+                let timeoutItem = DispatchWorkItem { [weak self] in
+                    guard let self = self else { return }
+                    let (contToResume, fallbackText): (CheckedContinuation<SpeechRecognitionOutcome, Never>?, String) = self.stateQueue.sync {
+                        guard self.currentSessionID == sessionID,
+                              let cont = self.finalResultContinuation else {
+                            return (nil, "")
+                        }
+                        self.finalResultContinuation = nil
+                        self.finalTimeoutWorkItem = nil
+                        return (cont, self.latestTranscript)
+                    }
+                    contToResume?.resume(returning: SpeechRecognitionOutcome(
+                        text: fallbackText.trimmingCharacters(in: .whitespacesAndNewlines),
+                        isFinal: false,
+                        timedOut: true
+                    ))
+                }
+                self.finalTimeoutWorkItem = timeoutItem
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(
+                    deadline: .now() + timeoutSeconds,
+                    execute: timeoutItem
+                )
+            }
+
+            if let immediate = immediateOutcome {
+                continuation.resume(returning: immediate)
+            }
+        }
+
+        // Only clean up if this session is still the active generation
+        stateQueue.sync {
+            guard self.currentSessionID == sessionID else { return }
+            _ = cleanupLocked(cancelPendingContinuation: false)
+        }
+
+        return outcome
+    }
+
+    public func cancelRecording(sessionID: UInt64? = nil) {
+        let contToResume: CheckedContinuation<SpeechRecognitionOutcome, Never>? = stateQueue.sync {
+            if let expected = sessionID, currentSessionID != expected {
+                return nil
+            }
+            currentSessionID &+= 1
+            if currentSessionID == 0 { currentSessionID = 1 }
+            return cleanupLocked(cancelPendingContinuation: true)
+        }
+        contToResume?.resume(returning: SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false))
+    }
+
+    private func isActiveSession(_ sessionID: UInt64) -> Bool {
+        stateQueue.sync {
+            currentSessionID == sessionID && isRecording
+        }
+    }
+
+    /// Must be called on `stateQueue`.
+    private func cleanupLocked(cancelPendingContinuation: Bool) -> CheckedContinuation<SpeechRecognitionOutcome, Never>? {
+        isRecording = false
+        finalTimeoutWorkItem?.cancel()
+        finalTimeoutWorkItem = nil
+
+        let pendingCont: CheckedContinuation<SpeechRecognitionOutcome, Never>?
+        if cancelPendingContinuation {
+            pendingCont = finalResultContinuation
+            finalResultContinuation = nil
+        } else {
+            pendingCont = nil
+        }
+
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
-            engine.stop()
-        }
-        recognitionRequest?.endAudio()
-
-        // Wait briefly for the final transcription result before finalizing
-        let finalTranscript: String = await withCheckedContinuation { continuation in
-            var alreadyDone = false
-            stateQueue.sync {
-                if recognitionTask == nil {
-                    alreadyDone = true
-                } else {
-                    self.finalResultContinuation = continuation
-                    let timeoutItem = DispatchWorkItem { [weak self] in
-                        guard let self = self else { return }
-                        var contToResume: CheckedContinuation<String, Never>?
-                        var fallbackText = ""
-                        self.stateQueue.sync {
-                            fallbackText = self.latestTranscript
-                            contToResume = self.finalResultContinuation
-                            self.finalResultContinuation = nil
-                            self.finalTimeoutWorkItem = nil
-                        }
-                        contToResume?.resume(returning: fallbackText)
-                    }
-                    self.finalTimeoutWorkItem = timeoutItem
-                    DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.65, execute: timeoutItem)
-                }
-            }
-            if alreadyDone {
-                continuation.resume(returning: stateQueue.sync { latestTranscript })
-            }
-        }
-
-        cleanupSync()
-        return finalTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    public func cancelRecording() {
-        var contToResume: CheckedContinuation<String, Never>?
-        stateQueue.sync {
-            isRecording = false
-            finalTimeoutWorkItem?.cancel()
-            finalTimeoutWorkItem = nil
-            contToResume = finalResultContinuation
-            finalResultContinuation = nil
-        }
-        contToResume?.resume(returning: "")
-        cleanupSync()
-    }
-
-    private func cleanupSync() {
-        if let engine = audioEngine {
             if engine.isRunning {
                 engine.stop()
             }
-            engine.inputNode.removeTap(onBus: 0)
         }
         recognitionRequest?.endAudio()
         recognitionTask?.cancel()
@@ -260,6 +381,9 @@ public final class SpeechRecognizerService {
         recognitionRequest = nil
         recognitionTask = nil
         speechRecognizer = nil
+        latestTranscript = ""
+
+        return pendingCont
     }
 
     /// Computes a normalized [0.0, 1.0] audio level from real-time PCM RMS amplitude.

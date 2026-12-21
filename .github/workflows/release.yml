@@ -12,16 +12,20 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   test:
     name: Test
     runs-on: macos-15
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Show Swift version
         run: swift --version
@@ -29,32 +33,58 @@ jobs:
       - name: Run unit tests
         run: swift test
 
-  build-and-release:
+  build:
     name: Build & Package macOS (arm64)
     needs: test
     runs-on: macos-15
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      artifact_name: ${{ steps.version.outputs.artifact_name }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
-      - name: Determine release version
+      - name: Determine and validate release version
         id: version
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          FULL_REF: ${{ github.ref }}
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            TAG="${GITHUB_REF_NAME}"
+          set -euo pipefail
+          if [[ "${FULL_REF}" == refs/tags/v* ]]; then
+            TAG="${REF_NAME}"
+            if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Invalid release tag format '${TAG}'. Expected SemVer tag like v0.0.1 or v1.2.3-beta.1."
+              exit 1
+            fi
             VERSION="${TAG#v}"
           else
             VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
+            if ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::Invalid CFBundleShortVersionString '${VERSION}' in Resources/Info.plist."
+              exit 1
+            fi
             TAG="v${VERSION}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=VoiceInput-${TAG}-macOS-arm64" >> "$GITHUB_OUTPUT"
 
       - name: Build signed VoiceInput.app
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           make build
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${{ steps.version.outputs.version }}" build/VoiceInput.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" build/VoiceInput.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" build/VoiceInput.app/Contents/Info.plist
           codesign --force --deep --sign - \
             --identifier com.voiceinput.app \
             --entitlements Resources/VoiceInput.entitlements \
@@ -62,17 +92,21 @@ jobs:
           codesign --verify --deep --strict --verbose=2 build/VoiceInput.app
 
       - name: Package ZIP and DMG
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          VERSION="${{ steps.version.outputs.version }}"
-          mkdir -p dist dmg-staging
+          mkdir -p dist dmg-staging zip-staging
 
           ZIP_NAME="VoiceInput-v${VERSION}-macOS-arm64.zip"
           DMG_NAME="VoiceInput-v${VERSION}-macOS-arm64.dmg"
 
-          ditto -c -k --sequesterRsrc --keepParent build/VoiceInput.app "dist/${ZIP_NAME}"
+          cp -R build/VoiceInput.app zip-staging/
+          cp LICENSE zip-staging/LICENSE
+          ditto -c -k --sequesterRsrc zip-staging "dist/${ZIP_NAME}"
 
           cp -R build/VoiceInput.app dmg-staging/
+          cp LICENSE dmg-staging/LICENSE
           ln -s /Applications dmg-staging/Applications
           hdiutil create \
             -volname "VoiceInput ${VERSION}" \
@@ -84,20 +118,39 @@ jobs:
           ls -lh dist/
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: VoiceInput-${{ steps.version.outputs.tag }}-macOS-arm64
+          name: ${{ steps.version.outputs.artifact_name }}
           path: dist/*
           if-no-files-found: error
 
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout changelog
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: dist
+
+      - name: Create or publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.build.outputs.tag }}
+          VERSION: ${{ needs.build.outputs.version }}
         run: |
           set -euo pipefail
-          TAG="${{ steps.version.outputs.tag }}"
-          VERSION="${{ steps.version.outputs.version }}"
           NOTES="$RUNNER_TEMP/release-notes.md"
 
           awk -v v="${VERSION}" '
@@ -111,6 +164,10 @@ jobs:
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --title "VoiceInput ${TAG}" --notes-file "$NOTES"
+            fi
           else
             gh release create "$TAG" dist/* \
               --repo "$GITHUB_REPOSITORY" \

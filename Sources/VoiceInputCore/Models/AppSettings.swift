@@ -15,9 +15,15 @@ public final class AppSettings {
     public static let defaultModel = "gpt-4o-mini"
 
     private let defaults: UserDefaults
+    private let secretStore: SecretStoring
 
-    public init(defaults: UserDefaults = .standard) {
+    public init(
+        defaults: UserDefaults = .standard,
+        secretStore: SecretStoring = KeychainSecretStore()
+    ) {
         self.defaults = defaults
+        self.secretStore = secretStore
+        migrateLegacyAPIKeyIfNeeded()
     }
 
     public var language: RecognitionLanguage {
@@ -53,14 +59,17 @@ public final class AppSettings {
 
     public var llmAPIKey: String {
         get {
-            defaults.string(forKey: Keys.llmAPIKey) ?? ""
+            migrateLegacyAPIKeyIfNeeded()
+            return secretStore.readSecret(account: Keys.llmAPIKey) ?? ""
         }
         set {
             let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            // Ensure no plaintext copy remains in UserDefaults
+            defaults.removeObject(forKey: Keys.llmAPIKey)
             if trimmed.isEmpty {
-                defaults.removeObject(forKey: Keys.llmAPIKey)
+                secretStore.deleteSecret(account: Keys.llmAPIKey)
             } else {
-                defaults.set(trimmed, forKey: Keys.llmAPIKey)
+                secretStore.saveSecret(trimmed, account: Keys.llmAPIKey)
             }
         }
     }
@@ -86,5 +95,17 @@ public final class AppSettings {
 
     public var shouldUseLLM: Bool {
         llmEnabled && isLLMConfigured
+    }
+
+    private func migrateLegacyAPIKeyIfNeeded() {
+        guard let legacy = defaults.string(forKey: Keys.llmAPIKey) else { return }
+        let trimmed = legacy.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            if secretStore.saveSecret(trimmed, account: Keys.llmAPIKey) {
+                defaults.removeObject(forKey: Keys.llmAPIKey)
+            }
+        } else {
+            defaults.removeObject(forKey: Keys.llmAPIKey)
+        }
     }
 }

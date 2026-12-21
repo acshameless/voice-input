@@ -2,11 +2,11 @@ import AppKit
 import Foundation
 
 @MainActor
-public final class LLMSettingsWindowController: NSWindowController {
+public final class LLMSettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
     public var onSettingsSaved: (() -> Void)?
 
     private let settings: AppSettings
-    private let refiner: LLMRefiner
+    private let refiner: LLMRefining
 
     private let baseURLField = NSTextField()
     private let apiKeyField = NSSecureTextField()
@@ -15,9 +15,10 @@ public final class LLMSettingsWindowController: NSWindowController {
     private let testButton = NSButton()
     private let saveButton = NSButton()
 
-    private var isTesting = false
+    private var activeTestTask: Task<Void, Never>?
+    private var testGeneration: UInt64 = 0
 
-    public init(settings: AppSettings = .shared, refiner: LLMRefiner = LLMRefiner()) {
+    public init(settings: AppSettings = .shared, refiner: LLMRefining = LLMRefiner()) {
         self.settings = settings
         self.refiner = refiner
 
@@ -32,6 +33,7 @@ public final class LLMSettingsWindowController: NSWindowController {
         window.center()
 
         super.init(window: window)
+        window.delegate = self
         setupUI()
         loadCurrentValues()
     }
@@ -41,12 +43,25 @@ public final class LLMSettingsWindowController: NSWindowController {
     }
 
     public func showWindowAndFocus() {
+        cancelInFlightTest()
         loadCurrentValues()
         statusLabel.stringValue = ""
         window?.center()
         NSApp.activate(ignoringOtherApps: true)
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    public func windowWillClose(_ notification: Notification) {
+        cancelInFlightTest()
+    }
+
+    public func controlTextDidChange(_ obj: Notification) {
+        // Invalidate any stale in-flight Test result if the user edits a field
+        if activeTestTask != nil {
+            cancelInFlightTest()
+            statusLabel.stringValue = ""
+        }
     }
 
     private func setupUI() {
@@ -59,12 +74,15 @@ public final class LLMSettingsWindowController: NSWindowController {
         baseURLField.placeholderString = AppSettings.defaultBaseURL
         baseURLField.usesSingleLineMode = true
         baseURLField.lineBreakMode = .byTruncatingTail
+        baseURLField.delegate = self
 
         apiKeyField.placeholderString = "sk-... (leave empty to clear)"
         apiKeyField.usesSingleLineMode = true
+        apiKeyField.delegate = self
 
         modelField.placeholderString = AppSettings.defaultModel
         modelField.usesSingleLineMode = true
+        modelField.delegate = self
 
         statusLabel.font = NSFont.systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
@@ -145,9 +163,29 @@ public final class LLMSettingsWindowController: NSWindowController {
         modelField.stringValue = settings.llmModel
     }
 
+    private func cancelInFlightTest() {
+        testGeneration &+= 1
+        activeTestTask?.cancel()
+        activeTestTask = nil
+        testButton.isEnabled = true
+    }
+
     @objc private func handleSave() {
+        cancelInFlightTest()
+
+        let baseURL = baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !baseURL.isEmpty {
+            do {
+                _ = try LLMRefiner.validatedEndpointURL(baseURL: baseURL)
+            } catch {
+                statusLabel.textColor = .systemRed
+                statusLabel.stringValue = error.localizedDescription
+                return
+            }
+        }
+
         settings.llmBaseURL = baseURLField.stringValue
-        // Explicitly allow clearing API Key to empty string
+        // Explicitly allow clearing API Key to empty string (deletes from Keychain)
         settings.llmAPIKey = apiKeyField.stringValue
         settings.llmModel = modelField.stringValue
 
@@ -161,22 +199,25 @@ public final class LLMSettingsWindowController: NSWindowController {
     }
 
     @objc private func handleTest() {
-        guard !isTesting else { return }
+        guard activeTestTask == nil else { return }
 
         let baseURL = baseURLField.stringValue
         let apiKey = apiKeyField.stringValue
         let model = modelField.stringValue
 
-        isTesting = true
+        testGeneration &+= 1
+        let capturedGeneration = testGeneration
         testButton.isEnabled = false
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.stringValue = "Testing connection..."
 
-        Task { @MainActor [weak self] in
+        activeTestTask = Task { @MainActor [weak self] in
             guard let self = self else { return }
             defer {
-                self.isTesting = false
-                self.testButton.isEnabled = true
+                if self.testGeneration == capturedGeneration {
+                    self.activeTestTask = nil
+                    self.testButton.isEnabled = true
+                }
             }
 
             do {
@@ -185,9 +226,11 @@ public final class LLMSettingsWindowController: NSWindowController {
                     apiKey: apiKey,
                     model: model
                 )
+                guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
                 self.statusLabel.textColor = .systemGreen
                 self.statusLabel.stringValue = "Success! Response: \(result)"
             } catch {
+                guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
                 self.statusLabel.textColor = .systemRed
                 self.statusLabel.stringValue = "Failed: \(error.localizedDescription)"
             }

@@ -3,17 +3,20 @@ import Foundation
 
 @MainActor
 public final class MenuBarController: NSObject {
-    public enum Status {
+    public enum Status: Equatable {
         case idle
-        case recording
+        case recording(language: RecognitionLanguage)
+        case stopping
         case refining
-        case missingAccessibility
+        case missingPermission(String)
     }
 
     public var onSelectLanguage: ((RecognitionLanguage) -> Void)?
     public var onToggleLLM: ((Bool) -> Void)?
     public var onOpenLLMSettings: (() -> Void)?
-    public var onRequestPermissions: (() -> Void)?
+    public var onOpenAccessibilitySettings: (() -> Void)?
+    public var onOpenMicrophoneSettings: (() -> Void)?
+    public var onOpenSpeechSettings: (() -> Void)?
     public var onQuit: (() -> Void)?
 
     private let settings: AppSettings
@@ -21,11 +24,19 @@ public final class MenuBarController: NSObject {
     private let menu = NSMenu()
 
     private let statusMenuItem = NSMenuItem(title: "Hold Fn to Dictate", action: nil, keyEquivalent: "")
-    private let permissionWarningItem = NSMenuItem(title: "Grant Accessibility Permission...", action: #selector(handleRequestPermissions), keyEquivalent: "")
+    private let noticeMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let accessibilityItem = NSMenuItem(title: "Grant Accessibility Permission...", action: #selector(handleOpenAccessibility), keyEquivalent: "")
+    private let microphoneItem = NSMenuItem(title: "Grant Microphone Permission...", action: #selector(handleOpenMicrophone), keyEquivalent: "")
+    private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission...", action: #selector(handleOpenSpeech), keyEquivalent: "")
+
     private var languageMenuItems: [RecognitionLanguage: NSMenuItem] = [:]
     private let llmEnableItem = NSMenuItem(title: "Enable LLM Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
 
     private var currentStatus: Status = .idle
+    private var missingAccessibility = false
+    private var missingMicrophone = false
+    private var missingSpeech = false
+    private var lastNotice: String?
 
     public init(settings: AppSettings = .shared) {
         self.settings = settings
@@ -45,15 +56,28 @@ public final class MenuBarController: NSObject {
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
 
-        permissionWarningItem.target = self
-        permissionWarningItem.isHidden = true
-        menu.addItem(permissionWarningItem)
+        noticeMenuItem.isEnabled = false
+        noticeMenuItem.isHidden = true
+        menu.addItem(noticeMenuItem)
+
+        accessibilityItem.target = self
+        accessibilityItem.isHidden = true
+        menu.addItem(accessibilityItem)
+
+        microphoneItem.target = self
+        microphoneItem.isHidden = true
+        menu.addItem(microphoneItem)
+
+        speechItem.target = self
+        speechItem.isHidden = true
+        menu.addItem(speechItem)
 
         menu.addItem(.separator())
 
         // Language submenu
         let languageParent = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
         let languageSubmenu = NSMenu(title: "Language")
+        languageSubmenu.autoenablesItems = false
         for lang in RecognitionLanguage.allCases {
             let item = NSMenuItem(title: lang.displayName, action: #selector(handleSelectLanguage(_:)), keyEquivalent: "")
             item.target = self
@@ -92,10 +116,31 @@ public final class MenuBarController: NSObject {
         refreshMenuState()
     }
 
+    public func setPermissionWarnings(accessibility: Bool, microphone: Bool, speech: Bool) {
+        missingAccessibility = accessibility
+        missingMicrophone = microphone
+        missingSpeech = speech
+        refreshMenuState()
+    }
+
+    public func setNotice(_ message: String?) {
+        lastNotice = message
+        refreshMenuState()
+    }
+
     public func refreshMenuState() {
         let activeLang = settings.language
+        let lockLanguages: Bool
+        switch currentStatus {
+        case .recording, .stopping, .refining:
+            lockLanguages = true
+        case .idle, .missingPermission:
+            lockLanguages = false
+        }
+
         for (lang, item) in languageMenuItems {
             item.state = (lang == activeLang) ? .on : .off
+            item.isEnabled = !lockLanguages
         }
 
         llmEnableItem.state = settings.llmEnabled ? .on : .off
@@ -105,19 +150,28 @@ public final class MenuBarController: NSObject {
             llmEnableItem.title = "Enable LLM Refinement"
         }
 
+        accessibilityItem.isHidden = !missingAccessibility
+        microphoneItem.isHidden = !missingMicrophone
+        speechItem.isHidden = !missingSpeech
+
+        if let notice = lastNotice, !notice.isEmpty {
+            noticeMenuItem.title = "Last notice: \(notice)"
+            noticeMenuItem.isHidden = false
+        } else {
+            noticeMenuItem.isHidden = true
+        }
+
         switch currentStatus {
         case .idle:
             statusMenuItem.title = "Hold Fn to Dictate • \(activeLang.shortLabel)"
-            permissionWarningItem.isHidden = true
-        case .recording:
-            statusMenuItem.title = "Recording... (\(activeLang.shortLabel))"
-            permissionWarningItem.isHidden = true
+        case .recording(let sessionLang):
+            statusMenuItem.title = "Recording... (\(sessionLang.shortLabel))"
+        case .stopping:
+            statusMenuItem.title = "Finalizing..."
         case .refining:
             statusMenuItem.title = "Refining with LLM..."
-            permissionWarningItem.isHidden = true
-        case .missingAccessibility:
-            statusMenuItem.title = "Accessibility Permission Needed"
-            permissionWarningItem.isHidden = false
+        case .missingPermission(let detail):
+            statusMenuItem.title = detail
         }
     }
 
@@ -130,13 +184,13 @@ public final class MenuBarController: NSObject {
         case .idle:
             symbolName = "mic.fill"
             description = "VoiceInput"
-        case .recording:
+        case .recording, .stopping:
             symbolName = "waveform"
             description = "Recording"
         case .refining:
             symbolName = "sparkles"
             description = "Refining"
-        case .missingAccessibility:
+        case .missingPermission:
             symbolName = "mic.slash"
             description = "Permission Required"
         }
@@ -166,8 +220,16 @@ public final class MenuBarController: NSObject {
         onOpenLLMSettings?()
     }
 
-    @objc private func handleRequestPermissions() {
-        onRequestPermissions?()
+    @objc private func handleOpenAccessibility() {
+        onOpenAccessibilitySettings?()
+    }
+
+    @objc private func handleOpenMicrophone() {
+        onOpenMicrophoneSettings?()
+    }
+
+    @objc private func handleOpenSpeech() {
+        onOpenSpeechSettings?()
     }
 
     @objc private func handleQuit() {

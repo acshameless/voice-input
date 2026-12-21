@@ -2,6 +2,17 @@
 
 All notable changes to VoiceInput will be documented in this file.
 
+## Unreleased
+
+### Fixed
+- **State Machine & Session Isolation**: Added `DictationSessionController` with synchronous `.stopping` transition (preventing reentrant `Fn Up` double-refinement/double-injection), monotonic session generation checks across `SpeechRecognizerService` callbacks/cleanups, synchronized resource lifecycle under `stateQueue`, and guaranteed `isRecording` reset on startup failure.
+- **Target Focus Binding**: Captures frontmost application PID at dictation start and cancels injection with a HUD/menu notice if focus switches during recognition or LLM refinement.
+- **Fn Key Monitor**: Cancels active recording if the `CGEvent` tap is disabled while `Fn` is held, and cancels on `Fn + modifier` (`Shift`/`Cmd`/`Ctrl`/`Opt`) combos in addition to `Fn + keyDown`.
+- **CJK-Safe Injection & Clipboard**: Restricts CJK detection to CJK languages/IMEs (no longer misclassifying Arabic/Hebrew layouts), verifies `TISSelectInputSource` success with `defer` restoration, snapshots clipboard immediately before writing, and skips restoring unreadable promised items.
+- **Security & Privacy**: Migrated LLM API Key storage from plaintext `UserDefaults` to macOS Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) with automatic legacy migration; enforced HTTPS for remote LLM endpoints (HTTP allowed only for loopback hosts).
+- **UI & Feedback**: Added explicit menu-bar status and System Settings links for denied Microphone/Speech/Accessibility permissions; locked language switching while recording; cancelled stale LLM Settings test tasks on Save/edit/close; fixed HUD exit animation to start from live presentation transform and keep waveform visible until fade-out completes.
+- **CI/CD & Packaging**: Validated SemVer release tags and passed versions via `env`, pinned GitHub Actions to commit SHAs, narrowed workflow permissions to least-privilege (`publish` job only holds `contents: write`), handled existing draft releases, updated `CFBundleVersion` per build, and bundled `LICENSE` in `.app`/`.zip`/`.dmg`.
+
 ## 0.0.1
 
 ### Added

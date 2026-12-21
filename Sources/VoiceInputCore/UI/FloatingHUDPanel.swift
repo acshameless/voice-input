@@ -4,7 +4,7 @@ import QuartzCore
 /// Frameless capsule-shaped floating HUD panel centered at the bottom of the screen.
 /// Uses NSPanel (.nonactivatingPanel) + NSVisualEffectView (.hudWindow), height 56px, corner radius 28px.
 @MainActor
-public final class FloatingHUDPanel {
+public final class FloatingHUDPanel: HUDPresenting {
     private static let panelHeight: CGFloat = 56
     private static let cornerRadius: CGFloat = 28
     private static let minTextWidth: CGFloat = 160
@@ -26,6 +26,7 @@ public final class FloatingHUDPanel {
     private var currentTextWidth: CGFloat = FloatingHUDPanel.minTextWidth
     private var isShowing = false
     private var hideGeneration = 0
+    private var noticeDismissTask: Task<Void, Never>?
 
     public init() {
         let initialWidth = Self.totalWidth(forTextWidth: Self.minTextWidth)
@@ -101,6 +102,8 @@ public final class FloatingHUDPanel {
     }
 
     public func showRecording(placeholder: String = "Listening...") {
+        noticeDismissTask?.cancel()
+        noticeDismissTask = nil
         hideGeneration += 1
         currentTextWidth = Self.minTextWidth
         textLabel.stringValue = placeholder
@@ -111,6 +114,113 @@ public final class FloatingHUDPanel {
         waveformView.startAnimating()
         waveformView.setMode(.recording)
 
+        presentWithSpringAnimation()
+    }
+
+    public func updateAudioLevel(_ normalizedRMS: Double) {
+        waveformView.setAudioLevel(normalizedRMS)
+    }
+
+    public func updateTranscript(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            textLabel.stringValue = "Listening..."
+            textLabel.textColor = NSColor.secondaryLabelColor
+            animateWidthIfNeeded(for: "Listening...")
+        } else {
+            textLabel.stringValue = trimmed
+            textLabel.textColor = NSColor.labelColor
+            animateWidthIfNeeded(for: trimmed)
+        }
+    }
+
+    public func showRefining() {
+        noticeDismissTask?.cancel()
+        noticeDismissTask = nil
+        waveformView.setMode(.refining)
+        textLabel.stringValue = "Refining..."
+        textLabel.textColor = NSColor.secondaryLabelColor
+        animateWidthIfNeeded(for: "Refining...")
+    }
+
+    public func showTemporaryNotice(_ message: String) {
+        noticeDismissTask?.cancel()
+        hideGeneration += 1
+        waveformView.setMode(.refining)
+        textLabel.stringValue = message
+        textLabel.textColor = NSColor.systemOrange
+
+        if isShowing {
+            animateWidthIfNeeded(for: message)
+        } else {
+            let measuredWidth = measuredTextWidth(for: message)
+            currentTextWidth = measuredWidth
+            panel.setFrame(centeredFrame(forTextWidth: measuredWidth), display: true)
+            presentWithSpringAnimation()
+        }
+
+        let currentGen = hideGeneration
+        noticeDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard let self = self, !Task.isCancelled, self.hideGeneration == currentGen else { return }
+            self.hide(completion: nil)
+        }
+    }
+
+    public func hide(completion: (() -> Void)? = nil) {
+        noticeDismissTask?.cancel()
+        noticeDismissTask = nil
+
+        guard isShowing else {
+            waveformView.stopAnimating()
+            completion?()
+            return
+        }
+        isShowing = false
+        hideGeneration += 1
+        let expectedGeneration = hideGeneration
+
+        guard let layer = effectView.layer else {
+            waveformView.stopAnimating()
+            panel.orderOut(nil)
+            completion?()
+            return
+        }
+
+        // Capture live presentation transform so interrupting an active entry spring doesn't snap
+        let currentTransform = layer.presentation()?.transform ?? layer.transform
+        layer.removeAllAnimations()
+        layer.transform = currentTransform
+
+        // 0.22s exit scale + fade animation from visual center; keep waveform running until faded out
+        let endTransform = centeredScaleTransform(scale: 0.88, for: layer)
+        let scaleOut = CABasicAnimation(keyPath: "transform")
+        scaleOut.fromValue = NSValue(caTransform3D: currentTransform)
+        scaleOut.toValue = NSValue(caTransform3D: endTransform)
+        scaleOut.duration = Self.exitDuration
+        scaleOut.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        scaleOut.fillMode = .forwards
+        scaleOut.isRemovedOnCompletion = false
+        layer.add(scaleOut, forKey: "hudExitScale")
+
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = Self.exitDuration
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().alphaValue = 0.0
+        }, completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self = self, self.hideGeneration == expectedGeneration else { return }
+                self.waveformView.stopAnimating()
+                self.panel.orderOut(nil)
+                self.effectView.layer?.removeAllAnimations()
+                self.effectView.layer?.transform = CATransform3DIdentity
+                self.panel.alphaValue = 1.0
+                completion?()
+            }
+        })
+    }
+
+    private func presentWithSpringAnimation() {
         guard let layer = effectView.layer else {
             panel.alphaValue = 1.0
             panel.orderFrontRegardless()
@@ -118,15 +228,13 @@ public final class FloatingHUDPanel {
             return
         }
 
-        // Animate scale from visual center without mutating anchorPoint (preserves autoresizing alignment)
         layer.removeAllAnimations()
-        let startTransform = centeredScaleTransform(scale: 0.86, bounds: effectView.bounds)
+        let startTransform = centeredScaleTransform(scale: 0.86, for: layer)
         layer.transform = startTransform
         panel.alphaValue = 0.0
         panel.orderFrontRegardless()
         isShowing = true
 
-        // 0.35s entry spring animation
         let spring = CASpringAnimation(keyPath: "transform")
         spring.fromValue = NSValue(caTransform3D: startTransform)
         spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
@@ -148,80 +256,14 @@ public final class FloatingHUDPanel {
         }
     }
 
-    public func updateAudioLevel(_ normalizedRMS: Double) {
-        waveformView.setAudioLevel(normalizedRMS)
-    }
-
-    public func updateTranscript(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            textLabel.stringValue = "Listening..."
-            textLabel.textColor = NSColor.secondaryLabelColor
-            animateWidthIfNeeded(for: "Listening...")
-        } else {
-            textLabel.stringValue = trimmed
-            textLabel.textColor = NSColor.labelColor
-            animateWidthIfNeeded(for: trimmed)
-        }
-    }
-
-    public func showRefining() {
-        waveformView.setMode(.refining)
-        textLabel.stringValue = "Refining..."
-        textLabel.textColor = NSColor.secondaryLabelColor
-        animateWidthIfNeeded(for: "Refining...")
-    }
-
-    public func hide(completion: (() -> Void)? = nil) {
-        guard isShowing else {
-            completion?()
-            return
-        }
-        isShowing = false
-        hideGeneration += 1
-        let expectedGeneration = hideGeneration
-
-        waveformView.stopAnimating()
-
-        guard let layer = effectView.layer else {
-            panel.orderOut(nil)
-            completion?()
-            return
-        }
-
-        layer.removeAllAnimations()
-
-        // 0.22s exit scale + fade animation from visual center
-        let endTransform = centeredScaleTransform(scale: 0.88, bounds: effectView.bounds)
-        let scaleOut = CABasicAnimation(keyPath: "transform")
-        scaleOut.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
-        scaleOut.toValue = NSValue(caTransform3D: endTransform)
-        scaleOut.duration = Self.exitDuration
-        scaleOut.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        scaleOut.fillMode = .forwards
-        scaleOut.isRemovedOnCompletion = false
-        layer.add(scaleOut, forKey: "hudExitScale")
-
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = Self.exitDuration
-            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().alphaValue = 0.0
-        }, completionHandler: { [weak self] in
-            Task { @MainActor [weak self] in
-                guard let self = self, self.hideGeneration == expectedGeneration else { return }
-                self.panel.orderOut(nil)
-                self.effectView.layer?.removeAllAnimations()
-                self.effectView.layer?.transform = CATransform3DIdentity
-                self.panel.alphaValue = 1.0
-                completion?()
-            }
-        })
+    private func measuredTextWidth(for text: String) -> CGFloat {
+        let font = textLabel.font ?? NSFont.systemFont(ofSize: 15, weight: .medium)
+        let measured = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 12
+        return max(Self.minTextWidth, min(Self.maxTextWidth, measured))
     }
 
     private func animateWidthIfNeeded(for text: String) {
-        let font = textLabel.font ?? NSFont.systemFont(ofSize: 15, weight: .medium)
-        let measured = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 12
-        let targetTextWidth = max(Self.minTextWidth, min(Self.maxTextWidth, measured))
+        let targetTextWidth = measuredTextWidth(for: text)
 
         guard abs(targetTextWidth - currentTextWidth) > 2 else { return }
         currentTextWidth = targetTextWidth
@@ -252,13 +294,14 @@ public final class FloatingHUDPanel {
         return NSScreen.screens.first(where: { NSMouseInRect(mouseLocation, $0.frame, false) }) ?? NSScreen.main
     }
 
-    private func centeredScaleTransform(scale: CGFloat, bounds: CGRect) -> CATransform3D {
-        let cx = bounds.midX
-        let cy = bounds.midY
+    /// Computes a scale transform around the layer's visual center regardless of its anchorPoint.
+    private func centeredScaleTransform(scale: CGFloat, for layer: CALayer) -> CATransform3D {
+        let offsetX = (0.5 - layer.anchorPoint.x) * layer.bounds.width
+        let offsetY = (0.5 - layer.anchorPoint.y) * layer.bounds.height
         var t = CATransform3DIdentity
-        t = CATransform3DTranslate(t, cx, cy, 0)
+        t = CATransform3DTranslate(t, offsetX, offsetY, 0)
         t = CATransform3DScale(t, scale, scale, 1.0)
-        t = CATransform3DTranslate(t, -cx, -cy, 0)
+        t = CATransform3DTranslate(t, -offsetX, -offsetY, 0)
         return t
     }
 }

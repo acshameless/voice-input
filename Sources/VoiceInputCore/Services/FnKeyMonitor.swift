@@ -2,6 +2,83 @@ import ApplicationServices
 import Carbon
 import Foundation
 
+/// Pure state machine for Fn push-to-talk detection, combo cancellation, and tap-disable recovery.
+public struct FnKeyStateMachine {
+    public enum Action: Equatable {
+        case none(suppressEvent: Bool)
+        case fnDown(suppressEvent: Bool)
+        case fnUp(suppressEvent: Bool)
+        case fnCancel(suppressEvent: Bool)
+    }
+
+    public private(set) var isFnDown = false
+    public private(set) var fnComboTriggered = false
+
+    public init() {}
+
+    public mutating func handleTapDisabled() -> Action {
+        guard isFnDown else { return .none(suppressEvent: false) }
+        isFnDown = false
+        fnComboTriggered = false
+        return .fnCancel(suppressEvent: false)
+    }
+
+    public mutating func handleKeyDown() -> Action {
+        if isFnDown && !fnComboTriggered {
+            fnComboTriggered = true
+            return .fnCancel(suppressEvent: false)
+        }
+        return .none(suppressEvent: false)
+    }
+
+    public mutating func handleFlagsChanged(
+        keyCode: Int64,
+        fnFlagPresent: Bool,
+        hasOtherModifiers: Bool
+    ) -> Action {
+        let isFnKey = (keyCode == Int64(kVK_Function))
+
+        if isFnKey {
+            if fnFlagPresent && !hasOtherModifiers {
+                if !isFnDown {
+                    isFnDown = true
+                    fnComboTriggered = false
+                    return .fnDown(suppressEvent: true)
+                }
+                return .none(suppressEvent: true)
+            } else if !fnFlagPresent && isFnDown {
+                let wasCombo = fnComboTriggered
+                isFnDown = false
+                fnComboTriggered = false
+                return wasCombo ? .none(suppressEvent: true) : .fnUp(suppressEvent: true)
+            } else if isFnDown {
+                // Another modifier changed while Fn key event fired
+                if hasOtherModifiers && !fnComboTriggered {
+                    fnComboTriggered = true
+                    return .fnCancel(suppressEvent: true)
+                }
+                return .none(suppressEvent: true)
+            }
+            return .none(suppressEvent: false)
+        }
+
+        // Non-Fn flagsChanged event (e.g., Shift/Cmd/Ctrl/Opt pressed while Fn is held)
+        if isFnDown {
+            if !fnFlagPresent {
+                let wasCombo = fnComboTriggered
+                isFnDown = false
+                fnComboTriggered = false
+                return wasCombo ? .none(suppressEvent: false) : .fnUp(suppressEvent: false)
+            } else if hasOtherModifiers && !fnComboTriggered {
+                fnComboTriggered = true
+                return .fnCancel(suppressEvent: false)
+            }
+        }
+
+        return .none(suppressEvent: false)
+    }
+}
+
 public final class FnKeyMonitor {
     public var onFnDown: (() -> Void)?
     public var onFnUp: (() -> Void)?
@@ -9,8 +86,7 @@ public final class FnKeyMonitor {
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var isFnDown = false
-    private var fnComboTriggered = false
+    private var stateMachine = FnKeyStateMachine()
 
     public var isRunning: Bool {
         eventTap != nil
@@ -73,78 +149,60 @@ public final class FnKeyMonitor {
         }
         eventTap = nil
         runLoopSource = nil
-        isFnDown = false
+        stateMachine = FnKeyStateMachine()
     }
 
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            let action = stateMachine.handleTapDisabled()
+            if case .fnCancel = action {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onFnCancel?()
+                }
+            }
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
             }
             return Unmanaged.passUnretained(event)
         }
 
-        if type == .keyDown {
-            // If user presses another key while holding Fn (e.g., Fn+Delete or Fn+Arrow),
-            // cancel recording and let the key combo pass through normally.
-            if isFnDown && !fnComboTriggered {
-                fnComboTriggered = true
-                DispatchQueue.main.async { [weak self] in
-                    self?.onFnCancel?()
-                }
-            }
+        let action: FnKeyStateMachine.Action
+        switch type {
+        case .keyDown:
+            action = stateMachine.handleKeyDown()
+        case .flagsChanged:
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            let flags = event.flags
+            let fnFlagPresent = flags.contains(.maskSecondaryFn)
+            let otherModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
+            let hasOtherModifiers = !flags.intersection(otherModifiers).isEmpty
+            action = stateMachine.handleFlagsChanged(
+                keyCode: keyCode,
+                fnFlagPresent: fnFlagPresent,
+                hasOtherModifiers: hasOtherModifiers
+            )
+        default:
             return Unmanaged.passUnretained(event)
         }
 
-        guard type == .flagsChanged else {
-            return Unmanaged.passUnretained(event)
-        }
-
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        let flags = event.flags
-        let fnFlagPresent = flags.contains(.maskSecondaryFn)
-        let otherModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
-        let hasOtherModifiers = !flags.intersection(otherModifiers).isEmpty
-
-        let isFnKey = (keyCode == Int64(kVK_Function))
-
-        if isFnKey {
-            if fnFlagPresent && !hasOtherModifiers {
-                if !isFnDown {
-                    isFnDown = true
-                    fnComboTriggered = false
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onFnDown?()
-                    }
-                }
-                // Suppress Fn press to prevent macOS Emoji & Symbols picker
-                return nil
-            } else if !fnFlagPresent && isFnDown {
-                let wasCombo = fnComboTriggered
-                isFnDown = false
-                fnComboTriggered = false
-                if !wasCombo {
-                    DispatchQueue.main.async { [weak self] in
-                        self?.onFnUp?()
-                    }
-                }
-                // Suppress Fn release to prevent macOS Emoji & Symbols picker
-                return nil
-            } else if isFnDown {
-                return nil
+        switch action {
+        case .none(let suppress):
+            return suppress ? nil : Unmanaged.passUnretained(event)
+        case .fnDown(let suppress):
+            DispatchQueue.main.async { [weak self] in
+                self?.onFnDown?()
             }
-        } else if !fnFlagPresent && isFnDown {
-            // Failsafe: if Fn was released without keyCode 63, ensure we stop recording
-            let wasCombo = fnComboTriggered
-            isFnDown = false
-            fnComboTriggered = false
-            if !wasCombo {
-                DispatchQueue.main.async { [weak self] in
-                    self?.onFnUp?()
-                }
+            return suppress ? nil : Unmanaged.passUnretained(event)
+        case .fnUp(let suppress):
+            DispatchQueue.main.async { [weak self] in
+                self?.onFnUp?()
             }
+            return suppress ? nil : Unmanaged.passUnretained(event)
+        case .fnCancel(let suppress):
+            DispatchQueue.main.async { [weak self] in
+                self?.onFnCancel?()
+            }
+            return suppress ? nil : Unmanaged.passUnretained(event)
         }
-
-        return Unmanaged.passUnretained(event)
     }
 }
