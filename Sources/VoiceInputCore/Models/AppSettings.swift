@@ -17,6 +17,7 @@ public final class AppSettings {
 
     public enum Keys {
         public static let language = "VoiceInput.recognitionLanguage"
+        public static let pushToTalkKey = "VoiceInput.pushToTalkKey"
         public static let llmEnabled = "VoiceInput.llmEnabled"
         public static let llmBaseURL = "VoiceInput.llmBaseURL"
         public static let llmAPIKey = "VoiceInput.llmAPIKey"
@@ -50,6 +51,19 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.language)
+        }
+    }
+
+    public var pushToTalkKey: PushToTalkKey {
+        get {
+            guard let raw = defaults.string(forKey: Keys.pushToTalkKey),
+                  let key = PushToTalkKey(rawValue: raw) else {
+                return .defaultKey
+            }
+            return key
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.pushToTalkKey)
         }
     }
 

@@ -12,6 +12,7 @@ public final class MenuBarController: NSObject {
     }
 
     public var onSelectLanguage: ((RecognitionLanguage) -> Void)?
+    public var onSelectHotkey: ((PushToTalkKey) -> Void)?
     public var onToggleLLM: ((Bool) -> Void)?
     public var onOpenLLMSettings: (() -> Void)?
     public var onOpenAccessibilitySettings: (() -> Void)?
@@ -31,6 +32,7 @@ public final class MenuBarController: NSObject {
     private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission...", action: #selector(handleOpenSpeech), keyEquivalent: "")
 
     private var languageMenuItems: [RecognitionLanguage: NSMenuItem] = [:]
+    private var hotkeyMenuItems: [PushToTalkKey: NSMenuItem] = [:]
     private let llmEnableItem = NSMenuItem(title: "Enable LLM Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
 
     private var currentStatus: Status = .idle
@@ -88,6 +90,20 @@ public final class MenuBarController: NSObject {
         }
         languageParent.submenu = languageSubmenu
         menu.addItem(languageParent)
+
+        // Push-to-Talk Hotkey submenu
+        let hotkeyParent = NSMenuItem(title: "Push-to-Talk Key", action: nil, keyEquivalent: "")
+        let hotkeySubmenu = NSMenu(title: "Push-to-Talk Key")
+        hotkeySubmenu.autoenablesItems = false
+        for key in PushToTalkKey.allCases {
+            let item = NSMenuItem(title: key.displayName, action: #selector(handleSelectHotkey(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = key.rawValue
+            hotkeySubmenu.addItem(item)
+            hotkeyMenuItems[key] = item
+        }
+        hotkeyParent.submenu = hotkeySubmenu
+        menu.addItem(hotkeyParent)
 
         // LLM Refinement submenu
         let llmParent = NSMenuItem(title: "LLM Refinement", action: nil, keyEquivalent: "")
@@ -148,6 +164,12 @@ public final class MenuBarController: NSObject {
             item.isEnabled = !lockLanguages
         }
 
+        let activeHotkey = settings.pushToTalkKey
+        for (key, item) in hotkeyMenuItems {
+            item.state = (key == activeHotkey) ? .on : .off
+            item.isEnabled = !lockLanguages
+        }
+
         llmEnableItem.state = settings.llmEnabled ? .on : .off
         if settings.llmEnabled && !settings.isLLMConfigured {
             llmEnableItem.title = "Enable LLM Refinement (Not Configured)"
@@ -168,7 +190,7 @@ public final class MenuBarController: NSObject {
 
         switch currentStatus {
         case .idle:
-            statusMenuItem.title = "Hold Fn to Dictate • \(activeLang.shortLabel)"
+            statusMenuItem.title = "Hold \(activeHotkey.shortLabel) to Dictate • \(activeLang.shortLabel)"
         case .recording(let sessionLang):
             statusMenuItem.title = "Recording... (\(sessionLang.shortLabel))"
         case .stopping:
@@ -212,6 +234,14 @@ public final class MenuBarController: NSObject {
         settings.language = lang
         refreshMenuState()
         onSelectLanguage?(lang)
+    }
+
+    @objc private func handleSelectHotkey(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let key = PushToTalkKey(rawValue: raw) else { return }
+        settings.pushToTalkKey = key
+        refreshMenuState()
+        onSelectHotkey?(key)
     }
 
     @objc private func handleToggleLLM() {

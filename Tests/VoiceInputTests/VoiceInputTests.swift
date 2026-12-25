@@ -399,6 +399,23 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(sm.isFnDown)
     }
 
+    func testConfigurableRightOptionHotkeyStateMachineAndPersistence() {
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        XCTAssertEqual(settings.pushToTalkKey, .fn)
+        settings.pushToTalkKey = .rightOption
+        XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).pushToTalkKey, .rightOption)
+
+        var sm = FnKeyStateMachine(hotkey: .rightOption)
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: Int64(kVK_RightOption), fnFlagPresent: true, hasOtherModifiers: false),
+            .fnDown(suppressEvent: false)
+        )
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: Int64(kVK_RightOption), fnFlagPresent: false, hasOtherModifiers: false),
+            .fnUp(suppressEvent: false)
+        )
+    }
+
     // MARK: LLM URL, Redirect Policy, Truncation, Conservative Guard & HTTP Contract
 
     func testLLMEndpointURLAndRedirectPolicy() {

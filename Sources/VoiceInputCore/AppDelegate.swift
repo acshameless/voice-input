@@ -31,6 +31,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         )
 
         bindCallbacks()
+        fnMonitor.setHotkey(settings.pushToTalkKey)
         startPermissionsAndMonitor()
     }
 
@@ -88,6 +89,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menuBar.onOpenLLMSettings = { [weak self] in
             self?.openLLMSettings()
+        }
+
+        menuBar.onSelectHotkey = { [weak self] key in
+            self?.fnMonitor.setHotkey(key)
         }
 
         menuBar.onOpenAccessibilitySettings = { [weak self] in
