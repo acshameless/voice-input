@@ -41,6 +41,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private var missingMicrophone = false
     private var missingSpeech = false
     private var lastNotice: String?
+    private var pulseTimer: Timer?
+    private var pulsePhase = false
 
     public init(settings: AppSettings = .shared) {
         self.settings = settings
@@ -209,28 +211,49 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     private func updateIcon(for status: Status) {
-        guard let button = statusItem.button else { return }
-        let symbolName: String
-        let description: String
+        pulseTimer?.invalidate()
+        pulseTimer = nil
+        pulsePhase = false
+
+        guard statusItem.button != nil else { return }
 
         switch status {
         case .idle:
-            symbolName = "mic.fill"
-            description = "VoiceInput"
+            applySymbol("mic.fill", description: "VoiceInput", tint: nil)
         case .recording, .stopping:
-            symbolName = "waveform"
-            description = "Recording"
+            applySymbol("record.circle.fill", description: "Recording", tint: .systemRed)
+            let timer = Timer(timeInterval: 0.55, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self = self else { return }
+                    self.pulsePhase.toggle()
+                    let symbol = self.pulsePhase ? "waveform.circle.fill" : "record.circle.fill"
+                    self.applySymbol(symbol, description: "Recording", tint: .systemRed)
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            pulseTimer = timer
         case .refining:
-            symbolName = "sparkles"
-            description = "Refining"
+            applySymbol("sparkles", description: "Refining", tint: .systemBlue)
         case .missingPermission:
-            symbolName = "mic.slash"
-            description = "Permission Required"
+            applySymbol("mic.slash", description: "Permission Required", tint: .systemOrange)
         }
+    }
 
-        if let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: description) {
+    private func applySymbol(_ symbolName: String, description: String, tint: NSColor?) {
+        guard let button = statusItem.button,
+              let image = NSImage(systemSymbolName: symbolName, accessibilityDescription: description) else {
+            return
+        }
+        if let tint = tint {
+            let config = NSImage.SymbolConfiguration(paletteColors: [tint])
+            let tinted = image.withSymbolConfiguration(config) ?? image
+            tinted.isTemplate = false
+            button.image = tinted
+            button.contentTintColor = tint
+        } else {
             image.isTemplate = true
             button.image = image
+            button.contentTintColor = nil
         }
     }
 

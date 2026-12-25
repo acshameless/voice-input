@@ -2,7 +2,9 @@
 
 A lightweight macOS 14+ menu-bar voice input app built with Swift and Swift Package Manager.
 
-Hold **`Fn`** to dictate anywhere on macOS, watch live streaming transcription in a floating capsule HUD, and release **`Fn`** to inject the text into the currently focused input field.
+Hold **`Fn`** (or your chosen Push-to-Talk key such as **`Right ⌥`** / **`Right ⌘`**) to dictate anywhere on macOS, watch live streaming transcription in a floating capsule HUD, and release to inject the text into the currently focused input field.
+
+📖 **完整工作原理与中文使用指南**：[docs/GUIDE.md](docs/GUIDE.md)
 
 ## Features
 

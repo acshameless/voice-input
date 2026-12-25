@@ -10,6 +10,8 @@ public final class FloatingHUDPanel: HUDPresenting {
     private static let minTextWidth: CGFloat = 160
     private static let maxTextWidth: CGFloat = 560
     private static let leftPadding: CGFloat = 16
+    private static let statusDotSize: CGFloat = 8
+    private static let dotToWaveformSpacing: CGFloat = 10
     private static let interItemSpacing: CGFloat = 12
     private static let rightPadding: CGFloat = 20
     private static let bottomMargin: CGFloat = 88
@@ -20,6 +22,7 @@ public final class FloatingHUDPanel: HUDPresenting {
 
     private let panel: NSPanel
     private let effectView: NSVisualEffectView
+    private let statusDotView: NSView
     private let waveformView: WaveformView
     private let textLabel: NSTextField
 
@@ -68,8 +71,23 @@ public final class FloatingHUDPanel: HUDPresenting {
         effectView.layer?.borderWidth = 0.75
         effectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
 
-        let waveformView = WaveformView(frame: NSRect(
+        let statusDotView = NSView(frame: NSRect(
             x: Self.leftPadding,
+            y: (Self.panelHeight - Self.statusDotSize) / 2.0,
+            width: Self.statusDotSize,
+            height: Self.statusDotSize
+        ))
+        statusDotView.wantsLayer = true
+        statusDotView.layer?.cornerRadius = Self.statusDotSize / 2.0
+        statusDotView.layer?.backgroundColor = NSColor.systemRed.cgColor
+        statusDotView.layer?.shadowColor = NSColor.systemRed.cgColor
+        statusDotView.layer?.shadowOpacity = 0.85
+        statusDotView.layer?.shadowRadius = 4.0
+        statusDotView.layer?.shadowOffset = .zero
+
+        let waveformX = Self.leftPadding + Self.statusDotSize + Self.dotToWaveformSpacing
+        let waveformView = WaveformView(frame: NSRect(
+            x: waveformX,
             y: (Self.panelHeight - WaveformView.preferredSize.height) / 2.0,
             width: WaveformView.preferredSize.width,
             height: WaveformView.preferredSize.height
@@ -88,7 +106,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         textLabel.isSelectable = false
         textLabel.cell?.truncatesLastVisibleLine = true
 
-        let labelX = Self.leftPadding + WaveformView.preferredSize.width + Self.interItemSpacing
+        let labelX = waveformX + WaveformView.preferredSize.width + Self.interItemSpacing
         let labelHeight: CGFloat = 22
         textLabel.frame = NSRect(
             x: labelX,
@@ -98,12 +116,14 @@ public final class FloatingHUDPanel: HUDPresenting {
         )
         textLabel.autoresizingMask = [.width]
 
+        effectView.addSubview(statusDotView)
         effectView.addSubview(waveformView)
         effectView.addSubview(textLabel)
         panel.contentView = effectView
 
         self.panel = panel
         self.effectView = effectView
+        self.statusDotView = statusDotView
         self.waveformView = waveformView
         self.textLabel = textLabel
     }
@@ -118,6 +138,7 @@ public final class FloatingHUDPanel: HUDPresenting {
 
         let targetFrame = centeredFrame(forTextWidth: Self.minTextWidth)
         panel.setFrame(targetFrame, display: true)
+        setStatusDot(color: .systemRed, pulsing: true)
         waveformView.startAnimating()
         waveformView.setMode(.recording)
 
@@ -144,15 +165,42 @@ public final class FloatingHUDPanel: HUDPresenting {
     public func showRefining() {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
+        setStatusDot(color: .systemBlue, pulsing: true)
         waveformView.setMode(.refining)
         textLabel.stringValue = "Refining..."
         textLabel.textColor = NSColor.secondaryLabelColor
         animateWidthIfNeeded(for: "Refining...")
     }
 
+    public func showTemporarySuccess(_ message: String) {
+        noticeDismissTask?.cancel()
+        hideGeneration += 1
+        setStatusDot(color: .systemGreen, pulsing: false)
+        waveformView.stopAnimating()
+        textLabel.stringValue = message
+        textLabel.textColor = NSColor.systemGreen
+
+        if displayState == .showing {
+            animateWidthIfNeeded(for: message)
+        } else {
+            let measuredWidth = measuredTextWidth(for: message)
+            currentTextWidth = measuredWidth
+            panel.setFrame(centeredFrame(forTextWidth: measuredWidth), display: true)
+            presentWithSpringAnimation()
+        }
+
+        let currentGen = hideGeneration
+        noticeDismissTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 650_000_000)
+            guard let self = self, !Task.isCancelled, self.hideGeneration == currentGen else { return }
+            self.hide(completion: nil)
+        }
+    }
+
     public func showTemporaryNotice(_ message: String) {
         noticeDismissTask?.cancel()
         hideGeneration += 1
+        setStatusDot(color: .systemOrange, pulsing: false)
         waveformView.setMode(.refining)
         textLabel.stringValue = message
         textLabel.textColor = NSColor.systemOrange
@@ -307,7 +355,26 @@ public final class FloatingHUDPanel: HUDPresenting {
     }
 
     private static func totalWidth(forTextWidth textWidth: CGFloat) -> CGFloat {
-        leftPadding + WaveformView.preferredSize.width + interItemSpacing + textWidth + rightPadding
+        leftPadding + statusDotSize + dotToWaveformSpacing + WaveformView.preferredSize.width + interItemSpacing + textWidth + rightPadding
+    }
+
+    private func setStatusDot(color: NSColor, pulsing: Bool) {
+        guard let dotLayer = statusDotView.layer else { return }
+        dotLayer.removeAllAnimations()
+        dotLayer.backgroundColor = color.cgColor
+        dotLayer.shadowColor = color.cgColor
+        dotLayer.opacity = 1.0
+
+        if pulsing {
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1.0
+            pulse.toValue = 0.30
+            pulse.duration = 0.65
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            dotLayer.add(pulse, forKey: "statusDotPulse")
+        }
     }
 
     private func centeredFrame(forTextWidth textWidth: CGFloat) -> NSRect {

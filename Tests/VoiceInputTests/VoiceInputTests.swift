@@ -135,6 +135,7 @@ private final class MockHUD: HUDPresenting {
     private(set) var transcripts: [String] = []
     private(set) var audioLevels: [Double] = []
     private(set) var refiningShownCount = 0
+    private(set) var successes: [String] = []
     private(set) var notices: [String] = []
     private(set) var hideCount = 0
 
@@ -142,6 +143,7 @@ private final class MockHUD: HUDPresenting {
     func updateAudioLevel(_ normalizedRMS: Double) { audioLevels.append(normalizedRMS) }
     func updateTranscript(_ text: String) { transcripts.append(text) }
     func showRefining() { refiningShownCount += 1 }
+    func showTemporarySuccess(_ message: String) { successes.append(message) }
     func showTemporaryNotice(_ message: String) { notices.append(message) }
     func hide(completion: (() -> Void)?) {
         hideCount += 1

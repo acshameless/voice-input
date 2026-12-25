@@ -7,6 +7,7 @@ public protocol HUDPresenting: AnyObject {
     func updateAudioLevel(_ normalizedRMS: Double)
     func updateTranscript(_ text: String)
     func showRefining()
+    func showTemporarySuccess(_ message: String)
     func showTemporaryNotice(_ message: String)
     func hide(completion: (() -> Void)?)
 }
@@ -253,7 +254,9 @@ public final class DictationSessionController {
             guard self.isCurrentSession(sessionID) else { return }
 
             switch injectionResult {
-            case .injected, .skippedEmpty, .cancelled:
+            case .injected:
+                self.hud.showTemporarySuccess("✓ Inserted")
+            case .skippedEmpty, .cancelled:
                 break
             case .failedFocusMismatch:
                 self.onStatusMessage?("Focus changed — injection cancelled")
