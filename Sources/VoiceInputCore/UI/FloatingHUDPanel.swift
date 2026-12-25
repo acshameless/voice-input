@@ -23,9 +23,16 @@ public final class FloatingHUDPanel: HUDPresenting {
     private let waveformView: WaveformView
     private let textLabel: NSTextField
 
+    private enum DisplayState {
+        case hidden
+        case showing
+        case hiding
+    }
+
     private var currentTextWidth: CGFloat = FloatingHUDPanel.minTextWidth
-    private var isShowing = false
+    private var displayState: DisplayState = .hidden
     private var hideGeneration = 0
+    private var pendingHideCompletions: [() -> Void] = []
     private var noticeDismissTask: Task<Void, Never>?
 
     public init() {
@@ -150,7 +157,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         textLabel.stringValue = message
         textLabel.textColor = NSColor.systemOrange
 
-        if isShowing {
+        if displayState == .showing {
             animateWidthIfNeeded(for: message)
         } else {
             let measuredWidth = measuredTextWidth(for: message)
@@ -171,19 +178,32 @@ public final class FloatingHUDPanel: HUDPresenting {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
 
-        guard isShowing else {
+        switch displayState {
+        case .hidden:
             waveformView.stopAnimating()
             completion?()
             return
+        case .hiding:
+            // Already fading out: do NOT stop waveform early; coalesce completion callbacks
+            if let completion = completion {
+                pendingHideCompletions.append(completion)
+            }
+            return
+        case .showing:
+            displayState = .hiding
+            if let completion = completion {
+                pendingHideCompletions.append(completion)
+            }
         }
-        isShowing = false
+
         hideGeneration += 1
         let expectedGeneration = hideGeneration
 
         guard let layer = effectView.layer else {
             waveformView.stopAnimating()
             panel.orderOut(nil)
-            completion?()
+            displayState = .hidden
+            flushHideCompletions()
             return
         }
 
@@ -215,16 +235,26 @@ public final class FloatingHUDPanel: HUDPresenting {
                 self.effectView.layer?.removeAllAnimations()
                 self.effectView.layer?.transform = CATransform3DIdentity
                 self.panel.alphaValue = 1.0
-                completion?()
+                self.displayState = .hidden
+                self.flushHideCompletions()
             }
         })
     }
 
+    private func flushHideCompletions() {
+        let callbacks = pendingHideCompletions
+        pendingHideCompletions.removeAll()
+        for callback in callbacks {
+            callback()
+        }
+    }
+
     private func presentWithSpringAnimation() {
+        flushHideCompletions()
         guard let layer = effectView.layer else {
             panel.alphaValue = 1.0
             panel.orderFrontRegardless()
-            isShowing = true
+            displayState = .showing
             return
         }
 
@@ -233,7 +263,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         layer.transform = startTransform
         panel.alphaValue = 0.0
         panel.orderFrontRegardless()
-        isShowing = true
+        displayState = .showing
 
         let spring = CASpringAnimation(keyPath: "transform")
         spring.fromValue = NSValue(caTransform3D: startTransform)

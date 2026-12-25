@@ -70,6 +70,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.sessionController.handleFnCancel()
         }
 
+        fnMonitor.onTapStatusChanged = { [weak self] active in
+            guard let self = self else { return }
+            if !active {
+                self.startAccessibilityPolling()
+            }
+            self.refreshPermissionWarnings()
+        }
+
         sessionController.onStatusMessage = { [weak self] message in
             self?.menuBar.setNotice(message)
         }
@@ -110,11 +118,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshPermissionWarnings() {
         let states = SpeechRecognizerService.currentPermissionStates()
         let axMissing = !FnKeyMonitor.isAccessibilityGranted(prompt: false)
+        let tapInactive = !fnMonitor.isTapActive
         let micMissing = states.microphone != .authorized
         let speechMissing = states.speech != .authorized
 
         menuBar.setPermissionWarnings(
-            accessibility: axMissing,
+            accessibility: axMissing || tapInactive,
             microphone: micMissing,
             speech: speechMissing
         )
@@ -122,6 +131,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if case .idle = sessionController.state {
             if axMissing {
                 menuBar.setStatus(.missingPermission("Accessibility Permission Needed"))
+            } else if tapInactive {
+                menuBar.setStatus(.missingPermission("Fn Monitor Inactive — Check Accessibility"))
             } else if micMissing {
                 menuBar.setStatus(.missingPermission("Microphone Permission Needed"))
             } else if speechMissing {

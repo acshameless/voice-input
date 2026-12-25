@@ -42,6 +42,8 @@ jobs:
     outputs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
+      marketing_version: ${{ steps.version.outputs.marketing_version }}
+      is_prerelease: ${{ steps.version.outputs.is_prerelease }}
       artifact_name: ${{ steps.version.outputs.artifact_name }}
 
     steps:
@@ -57,33 +59,48 @@ jobs:
           FULL_REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          SEMVER_REGEX='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-((0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(\.(0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*))?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+
           if [[ "${FULL_REF}" == refs/tags/v* ]]; then
             TAG="${REF_NAME}"
-            if ! [[ "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "::error::Invalid release tag format '${TAG}'. Expected SemVer tag like v0.0.1 or v1.2.3-beta.1."
+            VERSION="${TAG#v}"
+            if ! [[ "${VERSION}" =~ ${SEMVER_REGEX} ]]; then
+              echo "::error::Invalid SemVer 2.0.0 release tag '${TAG}'."
               exit 1
             fi
-            VERSION="${TAG#v}"
           else
             VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Resources/Info.plist)
-            if ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            if ! [[ "${VERSION}" =~ ${SEMVER_REGEX} ]]; then
               echo "::error::Invalid CFBundleShortVersionString '${VERSION}' in Resources/Info.plist."
               exit 1
             fi
             TAG="v${VERSION}"
           fi
+
+          # Numeric MAJOR.MINOR.PATCH for Apple CFBundleShortVersionString
+          MARKETING_VERSION="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          if [[ -n "${BASH_REMATCH[4]:-}" ]]; then
+            IS_PRERELEASE="true"
+          else
+            IS_PRERELEASE="false"
+          fi
+
+          # Sanitize '+' in build metadata for artifact filenames
+          SAFE_VERSION="${VERSION//+/.}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "artifact_name=VoiceInput-${TAG}-macOS-arm64" >> "$GITHUB_OUTPUT"
+          echo "marketing_version=${MARKETING_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          echo "artifact_name=VoiceInput-v${SAFE_VERSION}-macOS-arm64" >> "$GITHUB_OUTPUT"
 
       - name: Build signed VoiceInput.app
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing_version }}
           BUILD_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           make build
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" build/VoiceInput.app/Contents/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${MARKETING_VERSION}" build/VoiceInput.app/Contents/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" build/VoiceInput.app/Contents/Info.plist
           codesign --force --deep --sign - \
             --identifier com.voiceinput.app \
@@ -94,12 +111,14 @@ jobs:
       - name: Package ZIP and DMG
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          MARKETING_VERSION: ${{ steps.version.outputs.marketing_version }}
         run: |
           set -euo pipefail
           mkdir -p dist dmg-staging zip-staging
 
-          ZIP_NAME="VoiceInput-v${VERSION}-macOS-arm64.zip"
-          DMG_NAME="VoiceInput-v${VERSION}-macOS-arm64.dmg"
+          SAFE_VERSION="${VERSION//+/.}"
+          ZIP_NAME="VoiceInput-v${SAFE_VERSION}-macOS-arm64.zip"
+          DMG_NAME="VoiceInput-v${SAFE_VERSION}-macOS-arm64.dmg"
 
           cp -R build/VoiceInput.app zip-staging/
           cp LICENSE zip-staging/LICENSE
@@ -109,7 +128,7 @@ jobs:
           cp LICENSE dmg-staging/LICENSE
           ln -s /Applications dmg-staging/Applications
           hdiutil create \
-            -volname "VoiceInput ${VERSION}" \
+            -volname "VoiceInput ${MARKETING_VERSION}" \
             -srcfolder dmg-staging \
             -ov -format UDZO \
             "dist/${DMG_NAME}"
@@ -149,6 +168,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.build.outputs.tag }}
           VERSION: ${{ needs.build.outputs.version }}
+          IS_PRERELEASE: ${{ needs.build.outputs.is_prerelease }}
         run: |
           set -euo pipefail
           NOTES="$RUNNER_TEMP/release-notes.md"
@@ -162,16 +182,24 @@ jobs:
             echo "Release ${TAG}" > "$NOTES"
           fi
 
+          PRERELEASE_ARGS=()
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            PRERELEASE_ARGS+=(--prerelease)
+          fi
+
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
             IS_DRAFT=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')
-            if [ "$IS_DRAFT" = "true" ]; then
-              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --title "VoiceInput ${TAG}" --notes-file "$NOTES"
+            if [ "$IS_DRAFT" != "true" ]; then
+              echo "::error::Release ${TAG} is already published. Refusing to overwrite immutable release assets."
+              exit 1
             fi
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --title "VoiceInput ${TAG}" --notes-file "$NOTES" "${PRERELEASE_ARGS[@]}"
           else
             gh release create "$TAG" dist/* \
               --repo "$GITHUB_REPOSITORY" \
               --title "VoiceInput ${TAG}" \
               --notes-file "$NOTES" \
-              --generate-notes
+              --generate-notes \
+              "${PRERELEASE_ARGS[@]}"
           fi

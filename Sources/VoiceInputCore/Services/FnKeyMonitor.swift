@@ -2,7 +2,8 @@ import ApplicationServices
 import Carbon
 import Foundation
 
-/// Pure state machine for Fn push-to-talk detection, combo cancellation, and tap-disable recovery.
+/// Pure state machine for Fn push-to-talk detection, combo cancellation (including CapsLock),
+/// synthetic-event filtering, and tap-disable recovery.
 public struct FnKeyStateMachine {
     public enum Action: Equatable {
         case none(suppressEvent: Bool)
@@ -13,6 +14,7 @@ public struct FnKeyStateMachine {
 
     public private(set) var isFnDown = false
     public private(set) var fnComboTriggered = false
+    private var capsLockActiveAtFnDown = false
 
     public init() {}
 
@@ -23,7 +25,10 @@ public struct FnKeyStateMachine {
         return .fnCancel(suppressEvent: false)
     }
 
-    public mutating func handleKeyDown() -> Action {
+    /// Handles a keyDown event. Synthetic events (e.g., our own Cmd+V or third-party injected events)
+    /// are passed through without altering Fn state.
+    public mutating func handleKeyDown(isSynthetic: Bool = false) -> Action {
+        guard !isSynthetic else { return .none(suppressEvent: false) }
         if isFnDown && !fnComboTriggered {
             fnComboTriggered = true
             return .fnCancel(suppressEvent: false)
@@ -34,15 +39,18 @@ public struct FnKeyStateMachine {
     public mutating func handleFlagsChanged(
         keyCode: Int64,
         fnFlagPresent: Bool,
-        hasOtherModifiers: Bool
+        hasOtherModifiers: Bool,
+        capsLockActive: Bool = false
     ) -> Action {
         let isFnKey = (keyCode == Int64(kVK_Function))
+        let isCapsLockKey = (keyCode == Int64(kVK_CapsLock))
 
         if isFnKey {
             if fnFlagPresent && !hasOtherModifiers {
                 if !isFnDown {
                     isFnDown = true
                     fnComboTriggered = false
+                    capsLockActiveAtFnDown = capsLockActive
                     return .fnDown(suppressEvent: true)
                 }
                 return .none(suppressEvent: true)
@@ -52,7 +60,6 @@ public struct FnKeyStateMachine {
                 fnComboTriggered = false
                 return wasCombo ? .none(suppressEvent: true) : .fnUp(suppressEvent: true)
             } else if isFnDown {
-                // Another modifier changed while Fn key event fired
                 if hasOtherModifiers && !fnComboTriggered {
                     fnComboTriggered = true
                     return .fnCancel(suppressEvent: true)
@@ -62,14 +69,16 @@ public struct FnKeyStateMachine {
             return .none(suppressEvent: false)
         }
 
-        // Non-Fn flagsChanged event (e.g., Shift/Cmd/Ctrl/Opt pressed while Fn is held)
+        // Non-Fn flagsChanged event (Shift/Cmd/Ctrl/Opt/CapsLock pressed while Fn is held)
         if isFnDown {
             if !fnFlagPresent {
                 let wasCombo = fnComboTriggered
                 isFnDown = false
                 fnComboTriggered = false
                 return wasCombo ? .none(suppressEvent: false) : .fnUp(suppressEvent: false)
-            } else if hasOtherModifiers && !fnComboTriggered {
+            }
+            let capsLockToggled = isCapsLockKey || (capsLockActive != capsLockActiveAtFnDown)
+            if (hasOtherModifiers || capsLockToggled) && !fnComboTriggered {
                 fnComboTriggered = true
                 return .fnCancel(suppressEvent: false)
             }
@@ -83,6 +92,7 @@ public final class FnKeyMonitor {
     public var onFnDown: (() -> Void)?
     public var onFnUp: (() -> Void)?
     public var onFnCancel: (() -> Void)?
+    public var onTapStatusChanged: ((Bool) -> Void)?
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -90,6 +100,11 @@ public final class FnKeyMonitor {
 
     public var isRunning: Bool {
         eventTap != nil
+    }
+
+    public var isTapActive: Bool {
+        guard let tap = eventTap else { return false }
+        return CGEvent.tapIsEnabled(tap: tap)
     }
 
     public init() {}
@@ -106,8 +121,16 @@ public final class FnKeyMonitor {
 
     @discardableResult
     public func start() -> Bool {
-        if eventTap != nil {
-            return true
+        if let tap = eventTap {
+            if CGEvent.tapIsEnabled(tap: tap) {
+                return true
+            }
+            CGEvent.tapEnable(tap: tap, enable: true)
+            let enabled = CGEvent.tapIsEnabled(tap: tap)
+            if enabled {
+                return true
+            }
+            stop()
         }
 
         let eventMask = (1 << CGEventType.flagsChanged.rawValue) | (1 << CGEventType.keyDown.rawValue)
@@ -127,15 +150,29 @@ public final class FnKeyMonitor {
             },
             userInfo: userInfo
         ) else {
+            notifyTapStatus(false)
             return false
         }
 
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+        guard let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            notifyTapStatus(false)
+            return false
+        }
+
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
 
+        guard CGEvent.tapIsEnabled(tap: tap) else {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            CFMachPortInvalidate(tap)
+            notifyTapStatus(false)
+            return false
+        }
+
         self.eventTap = tap
         self.runLoopSource = source
+        notifyTapStatus(true)
         return true
     }
 
@@ -152,6 +189,12 @@ public final class FnKeyMonitor {
         stateMachine = FnKeyStateMachine()
     }
 
+    private func notifyTapStatus(_ active: Bool) {
+        DispatchQueue.main.async { [weak self] in
+            self?.onTapStatusChanged?(active)
+        }
+    }
+
     private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             let action = stateMachine.handleTapDisabled()
@@ -162,6 +205,12 @@ public final class FnKeyMonitor {
             }
             if let tap = eventTap {
                 CGEvent.tapEnable(tap: tap, enable: true)
+                let reenabled = CGEvent.tapIsEnabled(tap: tap)
+                if !reenabled {
+                    notifyTapStatus(false)
+                }
+            } else {
+                notifyTapStatus(false)
             }
             return Unmanaged.passUnretained(event)
         }
@@ -169,17 +218,22 @@ public final class FnKeyMonitor {
         let action: FnKeyStateMachine.Action
         switch type {
         case .keyDown:
-            action = stateMachine.handleKeyDown()
+            let userData = event.getIntegerValueField(.eventSourceUserData)
+            let sourcePID = event.getIntegerValueField(.eventSourceUnixProcessID)
+            let isSynthetic = (userData == VoiceInputEventMarker.syntheticEventTag) || (sourcePID != 0)
+            action = stateMachine.handleKeyDown(isSynthetic: isSynthetic)
         case .flagsChanged:
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             let flags = event.flags
             let fnFlagPresent = flags.contains(.maskSecondaryFn)
             let otherModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
             let hasOtherModifiers = !flags.intersection(otherModifiers).isEmpty
+            let capsLockActive = flags.contains(.maskAlphaShift)
             action = stateMachine.handleFlagsChanged(
                 keyCode: keyCode,
                 fnFlagPresent: fnFlagPresent,
-                hasOtherModifiers: hasOtherModifiers
+                hasOtherModifiers: hasOtherModifiers,
+                capsLockActive: capsLockActive
             )
         default:
             return Unmanaged.passUnretained(event)

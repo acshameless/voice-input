@@ -3,9 +3,12 @@ import Foundation
 public enum LLMRefinerError: LocalizedError, Equatable {
     case invalidBaseURL
     case insecureBaseURL
+    case redirectBlocked(String)
     case missingAPIKey
     case missingModel
     case httpError(statusCode: Int, message: String)
+    case truncatedResponse(reason: String)
+    case suspiciousRewrite
     case emptyResponse
 
     public var errorDescription: String? {
@@ -14,12 +17,18 @@ public enum LLMRefinerError: LocalizedError, Equatable {
             return "Invalid API Base URL."
         case .insecureBaseURL:
             return "Insecure HTTP URL is only allowed for localhost/loopback endpoints. Use HTTPS for remote APIs."
+        case .redirectBlocked(let target):
+            return "Blocked unsafe or cross-origin HTTP redirect to \(target)."
         case .missingAPIKey:
             return "API Key is empty."
         case .missingModel:
             return "Model name is empty."
         case .httpError(let statusCode, let message):
             return "HTTP \(statusCode): \(message)"
+        case .truncatedResponse(let reason):
+            return "LLM output was incomplete (finish_reason=\(reason))."
+        case .suspiciousRewrite:
+            return "LLM output deviated excessively from the original transcript and was rejected."
         case .emptyResponse:
             return "LLM returned an empty response."
         }
@@ -27,8 +36,28 @@ public enum LLMRefinerError: LocalizedError, Equatable {
 }
 
 public protocol LLMRefining: Sendable {
-    func refine(text: String, baseURL: String, apiKey: String, model: String) async throws -> String
-    func testConnection(baseURL: String, apiKey: String, model: String) async throws -> String
+    func refine(text: String, configuration: LLMConfiguration) async throws -> String
+    func testConnection(configuration: LLMConfiguration) async throws -> String
+}
+
+/// URLSession delegate that blocks unsafe redirects (scheme downgrade or cross-origin redirects).
+private final class StrictRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let originalURL = task.originalRequest?.url,
+              let targetURL = request.url,
+              LLMRefiner.isRedirectAllowed(from: originalURL, to: targetURL) else {
+            // Reject redirect by passing nil so URLSession returns the 3xx response to caller
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
 }
 
 public final class LLMRefiner: LLMRefining, @unchecked Sendable {
@@ -54,15 +83,18 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
     ]
 
     private let session: URLSession
+    private let redirectDelegate: StrictRedirectDelegate
 
     public init(session: URLSession? = nil) {
+        let delegate = StrictRedirectDelegate()
+        self.redirectDelegate = delegate
         if let session = session {
             self.session = session
         } else {
             let config = URLSessionConfiguration.default
             config.timeoutIntervalForRequest = 15
             config.timeoutIntervalForResource = 20
-            self.session = URLSession(configuration: config)
+            self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         }
     }
 
@@ -105,6 +137,92 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         throw LLMRefinerError.invalidBaseURL
     }
 
+    /// Allows redirects only if the target still passes HTTPS/loopback validation,
+    /// does not downgrade HTTPS to HTTP, and stays on the exact same origin (scheme + host + port).
+    public static func isRedirectAllowed(from originalURL: URL, to targetURL: URL) -> Bool {
+        guard let targetScheme = targetURL.scheme?.lowercased(),
+              let targetHost = targetURL.host?.lowercased(),
+              let origScheme = originalURL.scheme?.lowercased(),
+              let origHost = originalURL.host?.lowercased() else {
+            return false
+        }
+
+        // Enforce HTTPS/loopback policy on redirect target
+        if targetScheme == "http" && !allowedLoopbackHosts.contains(targetHost) {
+            return false
+        }
+        if targetScheme != "https" && targetScheme != "http" {
+            return false
+        }
+        // Block HTTPS -> HTTP downgrade
+        if origScheme == "https" && targetScheme != "https" {
+            return false
+        }
+        // Block cross-origin redirects (host or effective port changed)
+        let origPort = originalURL.port ?? (origScheme == "https" ? 443 : 80)
+        let targetPort = targetURL.port ?? (targetScheme == "https" ? 443 : 80)
+        return origHost == targetHost && origPort == targetPort
+    }
+
+    /// Runtime guard to reject obvious non-conservative LLM rewrites, chatty wrappers, or severe truncation.
+    public static func isConservativeOutput(original: String, refined: String) -> Bool {
+        let orig = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ref = refined.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !ref.isEmpty else { return false }
+        if orig == ref { return true }
+
+        // Reject markdown code fences added by model when original had none
+        if !orig.contains("```") && ref.contains("```") {
+            return false
+        }
+
+        // Reject common chatty assistant prefixes
+        let forbiddenPrefixes = [
+            "here is the corrected",
+            "corrected text:",
+            "sure,",
+            "修正后的文本",
+            "修改后的文本",
+            "以下是修正"
+        ]
+        let lowerRef = ref.lowercased()
+        for prefix in forbiddenPrefixes where lowerRef.hasPrefix(prefix) {
+            return false
+        }
+
+        // Length ratio guard: allow short phonetic CJK -> English expansions (e.g. "配森" -> "Python"),
+        // while blocking severe truncation (< 45%) or bloated rewrites (> 2.6x for normal sentences).
+        let origCount = orig.count
+        let refCount = ref.count
+        if origCount >= 10 {
+            let ratio = Double(refCount) / Double(origCount)
+            if ratio < 0.45 || ratio > 2.6 {
+                return false
+            }
+        } else if refCount > max(origCount * 4, 48) {
+            return false
+        }
+
+        return true
+    }
+
+    public func refine(text: String, configuration: LLMConfiguration) async throws -> String {
+        try await refine(
+            text: text,
+            baseURL: configuration.baseURL,
+            apiKey: configuration.apiKey,
+            model: configuration.model
+        )
+    }
+
+    public func testConnection(configuration: LLMConfiguration) async throws -> String {
+        try await testConnection(
+            baseURL: configuration.baseURL,
+            apiKey: configuration.apiKey,
+            model: configuration.model
+        )
+    }
+
     public func refine(
         text: String,
         baseURL: String,
@@ -114,12 +232,18 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         let trimmedInput = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedInput.isEmpty else { return text }
 
-        return try await sendChatCompletion(
+        let refined = try await sendChatCompletion(
             userContent: trimmedInput,
             baseURL: baseURL,
             apiKey: apiKey,
             model: model
         )
+
+        guard Self.isConservativeOutput(original: trimmedInput, refined: refined) else {
+            throw LLMRefinerError.suspiciousRewrite
+        }
+
+        return refined
     }
 
     public func testConnection(
@@ -168,10 +292,15 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
         request.httpBody = try JSONEncoder().encode(payload)
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: redirectDelegate)
 
         guard let httpResponse = response as? HTTPURLResponse else {
             throw LLMRefinerError.emptyResponse
+        }
+
+        if (300...399).contains(httpResponse.statusCode) {
+            let location = httpResponse.value(forHTTPHeaderField: "Location") ?? "unknown"
+            throw LLMRefinerError.redirectBlocked(location)
         }
 
         guard (200...299).contains(httpResponse.statusCode) else {
@@ -180,7 +309,16 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         }
 
         let decoded = try JSONDecoder().decode(ChatCompletionResponse.self, from: data)
-        guard let content = decoded.choices.first?.message.content?.trimmingCharacters(in: .whitespacesAndNewlines),
+        guard let choice = decoded.choices.first else {
+            throw LLMRefinerError.emptyResponse
+        }
+
+        if let finishReason = choice.finishReason?.lowercased(),
+           finishReason == "length" || finishReason == "content_filter" {
+            throw LLMRefinerError.truncatedResponse(reason: finishReason)
+        }
+
+        guard let content = choice.message.content?.trimmingCharacters(in: .whitespacesAndNewlines),
               !content.isEmpty else {
             throw LLMRefinerError.emptyResponse
         }
@@ -213,6 +351,12 @@ private struct ChatCompletionResponse: Decodable {
             let content: String?
         }
         let message: Message
+        let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case message
+            case finishReason = "finish_reason"
+        }
     }
 
     let choices: [Choice]

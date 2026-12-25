@@ -39,24 +39,15 @@ public enum InputSourceManager {
         return (Unmanaged<CFArray>.fromOpaque(ptr).takeUnretainedValue() as? [String]) ?? []
     }
 
-    public static func isASCIICapable(_ source: TISInputSource) -> Bool {
-        guard let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceIsASCIICapable) else {
-            return true
-        }
-        return CFBooleanGetValue(Unmanaged<CFBoolean>.fromOpaque(ptr).takeUnretainedValue())
-    }
-
     public static func isCJKInputSource(_ source: TISInputSource) -> Bool {
         let sourceID = inputSourceID(source) ?? ""
         let languages = inputSourceLanguages(source)
-        let asciiCapable = isASCIICapable(source)
-        return isCJKMetadata(sourceID: sourceID, languages: languages, isASCIICapable: asciiCapable)
+        return isCJKMetadata(sourceID: sourceID, languages: languages)
     }
 
     /// Pure metadata helper for CJK input source detection (only CJK languages and known CJK IME IDs;
     /// non-CJK non-ASCII layouts such as Arabic/Hebrew are NOT misclassified as CJK).
-    public static func isCJKMetadata(sourceID: String, languages: [String], isASCIICapable: Bool) -> Bool {
-        _ = isASCIICapable
+    public static func isCJKMetadata(sourceID: String, languages: [String]) -> Bool {
         for lang in languages {
             let lower = lang.lowercased()
             if lower.hasPrefix("zh") || lower.hasPrefix("ja") || lower.hasPrefix("ko") {

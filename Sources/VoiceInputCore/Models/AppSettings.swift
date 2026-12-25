@@ -1,5 +1,17 @@
 import Foundation
 
+public struct LLMConfiguration: Equatable, Sendable {
+    public let baseURL: String
+    public let apiKey: String
+    public let model: String
+
+    public init(baseURL: String, apiKey: String, model: String) {
+        self.baseURL = baseURL
+        self.apiKey = apiKey
+        self.model = model
+    }
+}
+
 public final class AppSettings {
     public static let shared = AppSettings()
 
@@ -16,6 +28,8 @@ public final class AppSettings {
 
     private let defaults: UserDefaults
     private let secretStore: SecretStoring
+
+    public private(set) var lastSecretError: KeychainError?
 
     public init(
         defaults: UserDefaults = .standard,
@@ -60,17 +74,18 @@ public final class AppSettings {
     public var llmAPIKey: String {
         get {
             migrateLegacyAPIKeyIfNeeded()
-            return secretStore.readSecret(account: Keys.llmAPIKey) ?? ""
+            switch secretStore.readSecret(account: Keys.llmAPIKey) {
+            case .success(let value):
+                lastSecretError = nil
+                return value ?? ""
+            case .failure(let error):
+                lastSecretError = error
+                NSLog("VoiceInput: Failed to read API key from Keychain: \(error.localizedDescription)")
+                return ""
+            }
         }
         set {
-            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Ensure no plaintext copy remains in UserDefaults
-            defaults.removeObject(forKey: Keys.llmAPIKey)
-            if trimmed.isEmpty {
-                secretStore.deleteSecret(account: Keys.llmAPIKey)
-            } else {
-                secretStore.saveSecret(trimmed, account: Keys.llmAPIKey)
-            }
+            try? setLLMAPIKey(newValue)
         }
     }
 
@@ -87,6 +102,10 @@ public final class AppSettings {
         }
     }
 
+    public var llmConfiguration: LLMConfiguration {
+        LLMConfiguration(baseURL: llmBaseURL, apiKey: llmAPIKey, model: llmModel)
+    }
+
     public var isLLMConfigured: Bool {
         !llmBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
         !llmAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -97,15 +116,55 @@ public final class AppSettings {
         llmEnabled && isLLMConfigured
     }
 
+    /// Saves or clears the API key in Keychain first, propagating any Keychain failure.
+    /// Only removes any legacy UserDefaults copy after the Keychain operation succeeds.
+    public func setLLMAPIKey(_ value: String) throws {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result: Result<Void, KeychainError>
+        if trimmed.isEmpty {
+            result = secretStore.deleteSecret(account: Keys.llmAPIKey)
+        } else {
+            result = secretStore.saveSecret(trimmed, account: Keys.llmAPIKey)
+        }
+
+        switch result {
+        case .success:
+            lastSecretError = nil
+            defaults.removeObject(forKey: Keys.llmAPIKey)
+        case .failure(let error):
+            lastSecretError = error
+            throw error
+        }
+    }
+
+    /// Atomically validates and saves LLM settings: Keychain operation must succeed
+    /// before Base URL and Model are updated in UserDefaults, preventing "new URL + old Key" mismatch.
+    public func saveLLMConfiguration(baseURL: String, apiKey: String, model: String) throws {
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            _ = try LLMRefiner.validatedEndpointURL(baseURL: trimmedURL)
+        }
+
+        try setLLMAPIKey(apiKey)
+        self.llmBaseURL = trimmedURL
+        self.llmModel = model
+    }
+
     private func migrateLegacyAPIKeyIfNeeded() {
         guard let legacy = defaults.string(forKey: Keys.llmAPIKey) else { return }
         let trimmed = legacy.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            if secretStore.saveSecret(trimmed, account: Keys.llmAPIKey) {
-                defaults.removeObject(forKey: Keys.llmAPIKey)
-            }
-        } else {
+        if trimmed.isEmpty {
             defaults.removeObject(forKey: Keys.llmAPIKey)
+            return
+        }
+
+        switch secretStore.saveSecret(trimmed, account: Keys.llmAPIKey) {
+        case .success:
+            lastSecretError = nil
+            defaults.removeObject(forKey: Keys.llmAPIKey)
+        case .failure(let error):
+            lastSecretError = error
+            NSLog("VoiceInput: Failed to migrate legacy API key to Keychain: \(error.localizedDescription)")
         }
     }
 }

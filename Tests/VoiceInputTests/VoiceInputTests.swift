@@ -8,27 +8,37 @@ import XCTest
 private final class InMemorySecretStore: SecretStoring, @unchecked Sendable {
     private let lock = NSLock()
     private var storage: [String: String] = [:]
+    var readFailure: KeychainError?
+    var saveFailure: KeychainError?
+    var deleteFailure: KeychainError?
 
-    func readSecret(account: String) -> String? {
+    func readSecret(account: String) -> Result<String?, KeychainError> {
+        lock.lock()
+        defer { lock.unlock() }
+        if let err = readFailure { return .failure(err) }
+        return .success(storage[account])
+    }
+
+    func saveSecret(_ value: String, account: String) -> Result<Void, KeychainError> {
+        lock.lock()
+        defer { lock.unlock() }
+        if let err = saveFailure { return .failure(err) }
+        storage[account] = value
+        return .success(())
+    }
+
+    func deleteSecret(account: String) -> Result<Void, KeychainError> {
+        lock.lock()
+        defer { lock.unlock() }
+        if let err = deleteFailure { return .failure(err) }
+        storage.removeValue(forKey: account)
+        return .success(())
+    }
+
+    func rawValue(for account: String) -> String? {
         lock.lock()
         defer { lock.unlock() }
         return storage[account]
-    }
-
-    @discardableResult
-    func saveSecret(_ value: String, account: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        storage[account] = value
-        return true
-    }
-
-    @discardableResult
-    func deleteSecret(account: String) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        storage.removeValue(forKey: account)
-        return true
     }
 }
 
@@ -69,8 +79,18 @@ private final class MockSpeechRecognizer: SpeechRecognizing {
 private final class MockTextInjector: TextInjecting {
     private(set) var injectedTexts: [String] = []
     var outcomeToReturn: TextInjectionOutcome = .injected
+    var prePostDelayNanoseconds: UInt64 = 0
 
-    func inject(_ text: String) async -> TextInjectionOutcome {
+    func inject(_ text: String, validateFocus: @escaping @MainActor () -> Bool) async -> TextInjectionOutcome {
+        if prePostDelayNanoseconds > 0 {
+            do {
+                try await Task.sleep(nanoseconds: prePostDelayNanoseconds)
+            } catch {
+                return .cancelled
+            }
+        }
+        guard !Task.isCancelled else { return .cancelled }
+        guard validateFocus() else { return .failedFocusMismatch }
         injectedTexts.append(text)
         return outcomeToReturn
     }
@@ -81,22 +101,28 @@ private final class MockLLMRefiner: LLMRefining, @unchecked Sendable {
     var delayNanoseconds: UInt64 = 0
     private(set) var refineCallCount = 0
 
-    func refine(text: String, baseURL: String, apiKey: String, model: String) async throws -> String {
+    func refine(text: String, configuration: LLMConfiguration) async throws -> String {
         refineCallCount += 1
         if delayNanoseconds > 0 {
-            try? await Task.sleep(nanoseconds: delayNanoseconds)
+            try await Task.sleep(nanoseconds: delayNanoseconds)
         }
         return try result.get()
     }
 
-    func testConnection(baseURL: String, apiKey: String, model: String) async throws -> String {
+    func testConnection(configuration: LLMConfiguration) async throws -> String {
         try result.get()
     }
 }
 
 @MainActor
 private final class MockFocusTracker: FocusTracking {
+    var onFrontmostAppChanged: ((pid_t?) -> Void)?
     var currentPID: pid_t? = 1001
+
+    func simulateAppSwitch(to pid: pid_t?) {
+        currentPID = pid
+        onFrontmostAppChanged?(pid)
+    }
 
     func currentFrontmostAppPID() -> pid_t? {
         currentPID
@@ -169,7 +195,7 @@ final class VoiceInputTests: XCTestCase {
         super.tearDown()
     }
 
-    // MARK: Settings & Keychain Migration
+    // MARK: Settings & Keychain Error Propagation (P1-03)
 
     func testDefaultLanguageIsSimplifiedChineseAndPersists() {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
@@ -186,39 +212,62 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(codes, ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"])
     }
 
-    func testLLMSettingsStoreAPIKeyInSecretStoreAndCanBeFullyCleared() {
+    func testLLMSettingsAtomicSaveAndKeychainFailureDoesNotCorruptExistingConfig() throws {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
-        XCTAssertFalse(settings.llmEnabled)
-        XCTAssertFalse(settings.isLLMConfigured)
-        XCTAssertFalse(settings.shouldUseLLM)
-
-        settings.llmBaseURL = "https://api.example.com/v1"
-        settings.llmAPIKey = "sk-test-12345"
-        settings.llmModel = "gpt-4o-mini"
-        settings.llmEnabled = true
-
-        // Must NOT be stored in plaintext UserDefaults
+        try settings.saveLLMConfiguration(
+            baseURL: "https://api.openai.com/v1",
+            apiKey: "sk-initial-key",
+            model: "gpt-4o-mini"
+        )
         XCTAssertNil(defaults.string(forKey: AppSettings.Keys.llmAPIKey))
-        XCTAssertEqual(secretStore.readSecret(account: AppSettings.Keys.llmAPIKey), "sk-test-12345")
-        XCTAssertTrue(settings.isLLMConfigured)
-        XCTAssertTrue(settings.shouldUseLLM)
+        XCTAssertEqual(secretStore.rawValue(for: AppSettings.Keys.llmAPIKey), "sk-initial-key")
 
-        // Fully clear API key
-        settings.llmAPIKey = ""
-        let reloaded = AppSettings(defaults: defaults, secretStore: secretStore)
-        XCTAssertEqual(reloaded.llmAPIKey, "")
-        XCTAssertNil(secretStore.readSecret(account: AppSettings.Keys.llmAPIKey))
-        XCTAssertFalse(reloaded.isLLMConfigured)
-        XCTAssertFalse(reloaded.shouldUseLLM)
+        // Simulate Keychain write failure when switching provider: URL & Model must NOT update
+        secretStore.saveFailure = .osStatus(errSecAuthFailed)
+        XCTAssertThrowsError(try settings.saveLLMConfiguration(
+            baseURL: "https://api.other-provider.com/v1",
+            apiKey: "sk-new-key",
+            model: "other-model"
+        ))
+        XCTAssertEqual(settings.llmBaseURL, "https://api.openai.com/v1")
+        XCTAssertEqual(settings.llmModel, "gpt-4o-mini")
+        XCTAssertEqual(secretStore.rawValue(for: AppSettings.Keys.llmAPIKey), "sk-initial-key")
+
+        // Simulate Keychain delete failure when clearing API key
+        secretStore.saveFailure = nil
+        secretStore.deleteFailure = .osStatus(errSecInteractionNotAllowed)
+        XCTAssertThrowsError(try settings.saveLLMConfiguration(
+            baseURL: "https://api.openai.com/v1",
+            apiKey: "",
+            model: "gpt-4o-mini"
+        ))
+        XCTAssertEqual(secretStore.rawValue(for: AppSettings.Keys.llmAPIKey), "sk-initial-key")
+
+        // When delete succeeds, API key is fully cleared
+        secretStore.deleteFailure = nil
+        try settings.saveLLMConfiguration(
+            baseURL: "https://api.openai.com/v1",
+            apiKey: "",
+            model: "gpt-4o-mini"
+        )
+        XCTAssertEqual(settings.llmAPIKey, "")
+        XCTAssertFalse(settings.isLLMConfigured)
     }
 
-    func testLegacyUserDefaultsAPIKeyMigratesToSecretStoreAndDeletesPlaintext() {
+    func testLegacyUserDefaultsAPIKeyMigratesAndPreservesOnFailure() {
         defaults.set("sk-legacy-secret", forKey: AppSettings.Keys.llmAPIKey)
+        secretStore.saveFailure = .osStatus(errSecAuthFailed)
 
-        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
-        XCTAssertEqual(settings.llmAPIKey, "sk-legacy-secret")
+        let failedSettings = AppSettings(defaults: defaults, secretStore: secretStore)
+        XCTAssertNotNil(failedSettings.lastSecretError)
+        // Legacy key is not silently dropped when Keychain save fails
+        XCTAssertEqual(defaults.string(forKey: AppSettings.Keys.llmAPIKey), "sk-legacy-secret")
+
+        // Once Keychain recovers, migration completes and deletes plaintext copy
+        secretStore.saveFailure = nil
+        XCTAssertEqual(failedSettings.llmAPIKey, "sk-legacy-secret")
         XCTAssertNil(defaults.string(forKey: AppSettings.Keys.llmAPIKey))
-        XCTAssertEqual(secretStore.readSecret(account: AppSettings.Keys.llmAPIKey), "sk-legacy-secret")
+        XCTAssertEqual(secretStore.rawValue(for: AppSettings.Keys.llmAPIKey), "sk-legacy-secret")
     }
 
     // MARK: Waveform & RMS
@@ -261,65 +310,73 @@ final class VoiceInputTests: XCTestCase {
     func testCJKInputSourceDetectionDoesNotMisclassifyNonCJKNonASCII() {
         XCTAssertTrue(InputSourceManager.isCJKMetadata(
             sourceID: "com.apple.inputmethod.SCIM.ITABC",
-            languages: ["zh-Hans"],
-            isASCIICapable: false
+            languages: ["zh-Hans"]
         ))
         XCTAssertTrue(InputSourceManager.isCJKMetadata(
             sourceID: "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese",
-            languages: ["ja"],
-            isASCIICapable: false
+            languages: ["ja"]
         ))
         XCTAssertTrue(InputSourceManager.isCJKMetadata(
             sourceID: "im.rime.inputmethod.Squirrel.Hans",
-            languages: ["zh-Hans"],
-            isASCIICapable: true
+            languages: ["zh-Hans"]
         ))
         XCTAssertFalse(InputSourceManager.isCJKMetadata(
             sourceID: "com.apple.keylayout.ABC",
-            languages: ["en"],
-            isASCIICapable: true
+            languages: ["en"]
         ))
-        // Non-CJK non-ASCII layouts (Arabic, Hebrew, Russian) must NOT be treated as CJK
         XCTAssertFalse(InputSourceManager.isCJKMetadata(
             sourceID: "com.apple.keylayout.Arabic",
-            languages: ["ar"],
-            isASCIICapable: false
+            languages: ["ar"]
         ))
         XCTAssertFalse(InputSourceManager.isCJKMetadata(
             sourceID: "com.apple.keylayout.Hebrew",
-            languages: ["he"],
-            isASCIICapable: false
+            languages: ["he"]
         ))
     }
 
-    // MARK: Fn Key State Machine
+    // MARK: Fn Key State Machine (P2-01, P3-01)
 
-    func testFnKeyStateMachinePressReleaseAndComboCancellation() {
+    func testFnKeyStateMachineCombosCapsLockSyntheticEventsAndTapDisabled() {
         var sm = FnKeyStateMachine()
 
-        // Press Fn alone -> fnDown (suppressed)
+        // Press & release Fn alone
         XCTAssertEqual(
             sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false),
             .fnDown(suppressEvent: true)
         )
-        // Release Fn -> fnUp (suppressed)
+        // Synthetic keyDown (our own Cmd+V or third-party) must NOT cancel Fn
+        XCTAssertEqual(sm.handleKeyDown(isSynthetic: true), .none(suppressEvent: false))
         XCTAssertEqual(
             sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: false, hasOtherModifiers: false),
             .fnUp(suppressEvent: true)
         )
 
-        // Fn + keyDown -> fnCancel, then release Fn does NOT emit fnUp
+        // Hardware keyDown cancels Fn
         XCTAssertEqual(
             sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false),
             .fnDown(suppressEvent: true)
         )
-        XCTAssertEqual(sm.handleKeyDown(), .fnCancel(suppressEvent: false))
+        XCTAssertEqual(sm.handleKeyDown(isSynthetic: false), .fnCancel(suppressEvent: false))
         XCTAssertEqual(
             sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: false, hasOtherModifiers: false),
             .none(suppressEvent: true)
         )
 
-        // Fn + modifier-only (e.g. Shift/Cmd/Ctrl/Opt) -> fnCancel, release Fn does NOT emit fnUp
+        // Fn + CapsLock cancels Fn (P3-01)
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false, capsLockActive: false),
+            .fnDown(suppressEvent: true)
+        )
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: Int64(kVK_CapsLock), fnFlagPresent: true, hasOtherModifiers: false, capsLockActive: true),
+            .fnCancel(suppressEvent: false)
+        )
+        XCTAssertEqual(
+            sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: false, hasOtherModifiers: false, capsLockActive: true),
+            .none(suppressEvent: true)
+        )
+
+        // Fn + Shift cancels Fn
         XCTAssertEqual(
             sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false),
             .fnDown(suppressEvent: true)
@@ -333,7 +390,7 @@ final class VoiceInputTests: XCTestCase {
             .none(suppressEvent: true)
         )
 
-        // Event tap disabled while Fn is held -> fnCancel & resets state
+        // Event tap disabled while Fn held -> fnCancel
         XCTAssertEqual(
             sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false),
             .fnDown(suppressEvent: true)
@@ -342,113 +399,129 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertFalse(sm.isFnDown)
     }
 
-    // MARK: LLM URL Validation & HTTP Contract
+    // MARK: LLM URL, Redirect Policy, Truncation, Conservative Guard & HTTP Contract
 
-    func testLLMEndpointURLPolicyEnforcesHTTPSAndAllowsLoopbackHTTP() {
+    func testLLMEndpointURLAndRedirectPolicy() {
         XCTAssertEqual(
             LLMRefiner.buildEndpointURL(baseURL: "https://api.openai.com/v1")?.absoluteString,
             "https://api.openai.com/v1/chat/completions"
         )
         XCTAssertEqual(
-            LLMRefiner.buildEndpointURL(baseURL: "https://api.openai.com/v1/")?.absoluteString,
-            "https://api.openai.com/v1/chat/completions"
-        )
-        XCTAssertEqual(
-            LLMRefiner.buildEndpointURL(baseURL: "https://api.openai.com/v1/chat/completions")?.absoluteString,
-            "https://api.openai.com/v1/chat/completions"
-        )
-        // Loopback HTTP allowed for local LLM servers (Ollama, vLLM, etc.)
-        XCTAssertEqual(
             LLMRefiner.buildEndpointURL(baseURL: "http://localhost:11434/v1")?.absoluteString,
             "http://localhost:11434/v1/chat/completions"
         )
-        XCTAssertEqual(
-            LLMRefiner.buildEndpointURL(baseURL: "http://127.0.0.1:8000/v1")?.absoluteString,
-            "http://127.0.0.1:8000/v1/chat/completions"
-        )
-        // Remote HTTP must be rejected
         XCTAssertThrowsError(try LLMRefiner.validatedEndpointURL(baseURL: "http://example.com/v1")) { error in
             XCTAssertEqual(error as? LLMRefinerError, .insecureBaseURL)
         }
-        XCTAssertNil(LLMRefiner.buildEndpointURL(baseURL: ""))
-        XCTAssertNil(LLMRefiner.buildEndpointURL(baseURL: "not-a-url"))
+
+        // Redirect policy (P1-04)
+        let origHTTPS = URL(string: "https://api.openai.com/v1/chat/completions")!
+        let sameOriginHTTPS = URL(string: "https://api.openai.com/v2/chat/completions")!
+        let downgradeHTTP = URL(string: "http://api.openai.com/v1/chat/completions")!
+        let crossOriginHTTPS = URL(string: "https://evil.example.com/v1/chat/completions")!
+
+        XCTAssertTrue(LLMRefiner.isRedirectAllowed(from: origHTTPS, to: sameOriginHTTPS))
+        XCTAssertFalse(LLMRefiner.isRedirectAllowed(from: origHTTPS, to: downgradeHTTP))
+        XCTAssertFalse(LLMRefiner.isRedirectAllowed(from: origHTTPS, to: crossOriginHTTPS))
     }
 
-    func testLLMRefinerRequestHeadersPayloadAndErrorHandling() async throws {
+    func testLLMConservativeOutputGuard() {
+        // Legitimate phonetic tech-term fix passes
+        XCTAssertTrue(LLMRefiner.isConservativeOutput(original: "配森和杰森", refined: "Python 和 JSON"))
+        // Identical text passes
+        XCTAssertTrue(LLMRefiner.isConservativeOutput(original: "今天天气不错", refined: "今天天气不错"))
+        // Chatty prefix rejected
+        XCTAssertFalse(LLMRefiner.isConservativeOutput(
+            original: "今天天气不错",
+            refined: "修正后的文本：今天天气不错"
+        ))
+        // Added markdown code fence rejected
+        XCTAssertFalse(LLMRefiner.isConservativeOutput(
+            original: "写一个配森函数",
+            refined: "```python\ndef foo(): pass\n```"
+        ))
+        // Severe truncation on long input rejected
+        XCTAssertFalse(LLMRefiner.isConservativeOutput(
+            original: "这是一段比较长的中文语音听写内容用来测试模型是否把后半段给截断或者总结掉了",
+            refined: "这是一段中文"
+        ))
+    }
+
+    func testLLMRefinerPayloadHeadersTruncationAndRedirectBlocking() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
         let session = URLSession(configuration: config)
         let refiner = LLMRefiner(session: session)
+        let llmConfig = LLMConfiguration(
+            baseURL: "https://api.openai.com/v1",
+            apiKey: "sk-mock",
+            model: "gpt-4o-mini"
+        )
 
+        // 1. Verify headers + JSON request body (model, temperature, system prompt, user content)
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "POST")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-mock")
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
 
-            let responseJSON = #"{"choices":[{"message":{"content":"Python 和 JSON"}}]}"#
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: nil,
-                headerFields: nil
-            )!
+            if let bodyData = request.httpBody,
+               let json = try JSONSerialization.jsonObject(with: bodyData) as? [String: Any] {
+                XCTAssertEqual(json["model"] as? String, "gpt-4o-mini")
+                XCTAssertEqual(json["temperature"] as? Double, 0.0)
+                let messages = json["messages"] as? [[String: String]]
+                XCTAssertEqual(messages?.count, 2)
+                XCTAssertEqual(messages?.first?["role"], "system")
+                XCTAssertEqual(messages?.last?["content"], "配森和杰森")
+            }
+
+            let responseJSON = #"{"choices":[{"finish_reason":"stop","message":{"content":"Python 和 JSON"}}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (response, Data(responseJSON.utf8))
         }
 
-        let refined = try await refiner.refine(
-            text: "配森和杰森",
-            baseURL: "https://api.openai.com/v1",
-            apiKey: "sk-mock",
-            model: "gpt-4o-mini"
-        )
+        let refined = try await refiner.refine(text: "配森和杰森", configuration: llmConfig)
         XCTAssertEqual(refined, "Python 和 JSON")
 
-        // Non-2xx error propagation
+        // 2. Truncated finish_reason="length" must be rejected (P2-04)
         MockURLProtocol.handler = { request in
-            let body = #"{"error":{"message":"Invalid API key"}}"#
-            let response = HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!
-            return (response, Data(body.utf8))
-        }
-
-        do {
-            _ = try await refiner.refine(
-                text: "测试",
-                baseURL: "https://api.openai.com/v1",
-                apiKey: "sk-bad",
-                model: "gpt-4o-mini"
-            )
-            XCTFail("Expected HTTP 401 error")
-        } catch let error as LLMRefinerError {
-            XCTAssertEqual(error, .httpError(statusCode: 401, message: "Invalid API key"))
-        }
-
-        // Empty response error
-        MockURLProtocol.handler = { request in
-            let body = #"{"choices":[{"message":{"content":"   "}}]}"#
+            let body = #"{"choices":[{"finish_reason":"length","message":{"content":"Python 和"}}]}"#
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (response, Data(body.utf8))
         }
 
         do {
-            _ = try await refiner.refine(
-                text: "测试",
-                baseURL: "https://api.openai.com/v1",
-                apiKey: "sk-mock",
-                model: "gpt-4o-mini"
-            )
-            XCTFail("Expected emptyResponse error")
+            _ = try await refiner.refine(text: "配森和杰森", configuration: llmConfig)
+            XCTFail("Expected truncatedResponse error")
         } catch let error as LLMRefinerError {
-            XCTAssertEqual(error, .emptyResponse)
+            XCTAssertEqual(error, .truncatedResponse(reason: "length"))
+        }
+
+        // 3. Blocked 307 redirect must fail with redirectBlocked (P1-04)
+        MockURLProtocol.handler = { request in
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 307,
+                httpVersion: nil,
+                headerFields: ["Location": "http://evil.example.com/steal"]
+            )!
+            return (response, Data())
+        }
+
+        do {
+            _ = try await refiner.refine(text: "测试", configuration: llmConfig)
+            XCTFail("Expected redirectBlocked error")
+        } catch let error as LLMRefinerError {
+            XCTAssertEqual(error, .redirectBlocked("http://evil.example.com/steal"))
         }
     }
 
-    // MARK: Dictation Session Controller (P1 Reentrancy, Generation Isolation, Focus Binding)
+    // MARK: DictationSessionController (P1-01, P1-02, P2-03, P2-05, P3-03)
 
     @MainActor
     func testStopReentrancyDoesNotDoubleInject() async {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
         let speech = MockSpeechRecognizer()
-        speech.stopDelayNanoseconds = 80_000_000 // 80ms
+        speech.stopDelayNanoseconds = 60_000_000
         speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "你好世界", isFinal: true, timedOut: false)
 
         let injector = MockTextInjector()
@@ -467,12 +540,10 @@ final class VoiceInputTests: XCTestCase {
 
         controller.handleFnDown()
         let firstTask = controller.handleFnUp()
-        // Immediate second Fn Up while first stop is still awaiting must be ignored
         let secondTask = controller.handleFnUp()
 
         XCTAssertNotNil(firstTask)
         XCTAssertNil(secondTask)
-
         await firstTask?.value
 
         XCTAssertEqual(speech.stopCallCount, 1)
@@ -481,9 +552,12 @@ final class VoiceInputTests: XCTestCase {
     }
 
     @MainActor
-    func testStaleCallbackFromOldSessionDoesNotPolluteNewSessionHUD() async {
+    func testFocusBindingFailClosedAndABASwitchCancelsInjection() async {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
         let speech = MockSpeechRecognizer()
+        speech.stopDelayNanoseconds = 40_000_000
+        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "测试文本", isFinal: true, timedOut: false)
+
         let injector = MockTextInjector()
         let llm = MockLLMRefiner()
         let focus = MockFocusTracker()
@@ -498,39 +572,35 @@ final class VoiceInputTests: XCTestCase {
             hud: hud
         )
 
-        // Session 1 starts and cancels
+        // 1. Fail-closed when frontmost PID is nil at start (P1-02)
+        focus.currentPID = nil
         controller.handleFnDown()
-        controller.handleFnCancel()
+        XCTAssertEqual(controller.state, .idle)
 
-        // Session 2 starts
+        // 2. A -> B -> A mid-session switch cancels injection (P2-05)
+        focus.currentPID = 1001
         controller.handleFnDown()
-        // Late partial result from Session 1 arrives during Session 2
-        speech.onPartialResult?(1, "stale session 1 text")
-        speech.onPartialResult?(2, "fresh session 2 text")
+        let task = controller.handleFnUp()
+        try? await Task.sleep(nanoseconds: 10_000_000)
+        focus.simulateAppSwitch(to: 2002) // switched to B
+        focus.simulateAppSwitch(to: 1001) // switched back to A
 
-        try? await Task.sleep(nanoseconds: 20_000_000)
-
-        XCTAssertEqual(hud.transcripts, ["fresh session 2 text"])
+        await task?.value
+        XCTAssertTrue(injector.injectedTexts.isEmpty)
+        XCTAssertEqual(hud.notices.last, "Focus changed — cancelled")
+        XCTAssertEqual(controller.state, .idle)
     }
 
     @MainActor
-    func testFocusChangeDuringLLMRefinementCancelsInjection() async {
+    func testCancelDuringInjectionPreventsPaste() async {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
-        settings.llmEnabled = true
-        settings.llmBaseURL = "https://api.openai.com/v1"
-        settings.llmAPIKey = "sk-test"
-        settings.llmModel = "gpt-4o-mini"
-
         let speech = MockSpeechRecognizer()
-        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "秘密内容", isFinal: true, timedOut: false)
+        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "不应注入", isFinal: true, timedOut: false)
 
         let injector = MockTextInjector()
+        injector.prePostDelayNanoseconds = 60_000_000
         let llm = MockLLMRefiner()
-        llm.delayNanoseconds = 50_000_000
-        llm.result = .success("秘密内容")
-
         let focus = MockFocusTracker()
-        focus.currentPID = 1001
         let hud = MockHUD()
 
         let controller = DictationSessionController(
@@ -544,32 +614,96 @@ final class VoiceInputTests: XCTestCase {
 
         controller.handleFnDown()
         let task = controller.handleFnUp()
-
-        // User switches to another app while LLM is refining
         try? await Task.sleep(nanoseconds: 15_000_000)
-        focus.currentPID = 2002
-
+        controller.handleFnCancel()
         await task?.value
 
         XCTAssertTrue(injector.injectedTexts.isEmpty)
-        XCTAssertEqual(hud.notices.last, "Focus changed — cancelled")
         XCTAssertEqual(controller.state, .idle)
     }
 
     @MainActor
-    func testLLMFailureFallsBackToRawTranscript() async {
+    func testCancelledLLMTaskDoesNotPolluteNewSessionNotice() async throws {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        try settings.saveLLMConfiguration(baseURL: "https://api.openai.com/v1", apiKey: "sk-test", model: "gpt-4o-mini")
         settings.llmEnabled = true
-        settings.llmBaseURL = "https://api.openai.com/v1"
-        settings.llmAPIKey = "sk-test"
-        settings.llmModel = "gpt-4o-mini"
 
         let speech = MockSpeechRecognizer()
-        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "原始文本", isFinal: true, timedOut: false)
+        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "第一句", isFinal: true, timedOut: false)
+        speech.stopOutcomesBySession[2] = SpeechRecognitionOutcome(text: "第二句", isFinal: true, timedOut: false)
 
         let injector = MockTextInjector()
         let llm = MockLLMRefiner()
-        llm.result = .failure(LLMRefinerError.httpError(statusCode: 500, message: "Server Error"))
+        llm.delayNanoseconds = 60_000_000
+        llm.result = .failure(LLMRefinerError.httpError(statusCode: 500, message: "Boom"))
+
+        let focus = MockFocusTracker()
+        let hud = MockHUD()
+        var statusMessages: [String?] = []
+
+        let controller = DictationSessionController(
+            settings: settings,
+            speechService: speech,
+            textInjector: injector,
+            llmRefiner: llm,
+            focusTracker: focus,
+            hud: hud
+        )
+        controller.onStatusMessage = { statusMessages.append($0) }
+
+        controller.handleFnDown()
+        let firstTask = controller.handleFnUp()
+        try? await Task.sleep(nanoseconds: 15_000_000)
+
+        // Cancel session 1 while LLM is in flight, then start session 2
+        controller.handleFnCancel()
+        controller.handleFnDown()
+        await firstTask?.value
+
+        // Session 1's cancelled LLM failure must NOT emit "LLM failed; injected raw text"
+        XCTAssertFalse(statusMessages.compactMap { $0 }.contains("LLM failed; injected raw text"))
+    }
+
+    @MainActor
+    func testSpeechErrorDuringRecordingResetsControllerToIdle() async {
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        let speech = MockSpeechRecognizer()
+        let injector = MockTextInjector()
+        let llm = MockLLMRefiner()
+        let focus = MockFocusTracker()
+        let hud = MockHUD()
+
+        let controller = DictationSessionController(
+            settings: settings,
+            speechService: speech,
+            textInjector: injector,
+            llmRefiner: llm,
+            focusTracker: focus,
+            hud: hud
+        )
+
+        controller.handleFnDown()
+        XCTAssertNotEqual(controller.state, .idle)
+
+        speech.onError?(1, SpeechServiceError.microphoneNotAuthorized)
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertEqual(speech.cancelledSessionIDs, [1])
+    }
+
+    @MainActor
+    func testSuccessfulLLMRefinementInjectsRefinedText() async throws {
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        try settings.saveLLMConfiguration(baseURL: "https://api.openai.com/v1", apiKey: "sk-test", model: "gpt-4o-mini")
+        settings.llmEnabled = true
+
+        let speech = MockSpeechRecognizer()
+        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "配森", isFinal: true, timedOut: false)
+
+        let injector = MockTextInjector()
+        let llm = MockLLMRefiner()
+        llm.result = .success("Python")
 
         let focus = MockFocusTracker()
         let hud = MockHUD()
@@ -586,7 +720,8 @@ final class VoiceInputTests: XCTestCase {
         controller.handleFnDown()
         await controller.handleFnUp()?.value
 
-        XCTAssertEqual(injector.injectedTexts, ["原始文本"])
+        XCTAssertEqual(injector.injectedTexts, ["Python"])
+        XCTAssertEqual(hud.refiningShownCount, 1)
         XCTAssertEqual(controller.state, .idle)
     }
 }

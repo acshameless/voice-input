@@ -173,21 +173,17 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     @objc private func handleSave() {
         cancelInFlightTest()
 
-        let baseURL = baseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !baseURL.isEmpty {
-            do {
-                _ = try LLMRefiner.validatedEndpointURL(baseURL: baseURL)
-            } catch {
-                statusLabel.textColor = .systemRed
-                statusLabel.stringValue = error.localizedDescription
-                return
-            }
+        do {
+            try settings.saveLLMConfiguration(
+                baseURL: baseURLField.stringValue,
+                apiKey: apiKeyField.stringValue,
+                model: modelField.stringValue
+            )
+        } catch {
+            statusLabel.textColor = .systemRed
+            statusLabel.stringValue = "Save failed: \(error.localizedDescription)"
+            return
         }
-
-        settings.llmBaseURL = baseURLField.stringValue
-        // Explicitly allow clearing API Key to empty string (deletes from Keychain)
-        settings.llmAPIKey = apiKeyField.stringValue
-        settings.llmModel = modelField.stringValue
 
         statusLabel.textColor = .systemGreen
         if settings.llmAPIKey.isEmpty {
@@ -201,9 +197,11 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     @objc private func handleTest() {
         guard activeTestTask == nil else { return }
 
-        let baseURL = baseURLField.stringValue
-        let apiKey = apiKeyField.stringValue
-        let model = modelField.stringValue
+        let config = LLMConfiguration(
+            baseURL: baseURLField.stringValue,
+            apiKey: apiKeyField.stringValue,
+            model: modelField.stringValue
+        )
 
         testGeneration &+= 1
         let capturedGeneration = testGeneration
@@ -221,11 +219,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             }
 
             do {
-                let result = try await self.refiner.testConnection(
-                    baseURL: baseURL,
-                    apiKey: apiKey,
-                    model: model
-                )
+                let result = try await self.refiner.testConnection(configuration: config)
                 guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
                 self.statusLabel.textColor = .systemGreen
                 self.statusLabel.stringValue = "Success! Response: \(result)"

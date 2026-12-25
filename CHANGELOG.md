@@ -2,16 +2,17 @@
 
 All notable changes to VoiceInput will be documented in this file.
 
-## Unreleased
+## 0.0.2
 
 ### Fixed
-- **State Machine & Session Isolation**: Added `DictationSessionController` with synchronous `.stopping` transition (preventing reentrant `Fn Up` double-refinement/double-injection), monotonic session generation checks across `SpeechRecognizerService` callbacks/cleanups, synchronized resource lifecycle under `stateQueue`, and guaranteed `isRecording` reset on startup failure.
-- **Target Focus Binding**: Captures frontmost application PID at dictation start and cancels injection with a HUD/menu notice if focus switches during recognition or LLM refinement.
-- **Fn Key Monitor**: Cancels active recording if the `CGEvent` tap is disabled while `Fn` is held, and cancels on `Fn + modifier` (`Shift`/`Cmd`/`Ctrl`/`Opt`) combos in addition to `Fn + keyDown`.
-- **CJK-Safe Injection & Clipboard**: Restricts CJK detection to CJK languages/IMEs (no longer misclassifying Arabic/Hebrew layouts), verifies `TISSelectInputSource` success with `defer` restoration, snapshots clipboard immediately before writing, and skips restoring unreadable promised items.
-- **Security & Privacy**: Migrated LLM API Key storage from plaintext `UserDefaults` to macOS Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`) with automatic legacy migration; enforced HTTPS for remote LLM endpoints (HTTP allowed only for loopback hosts).
-- **UI & Feedback**: Added explicit menu-bar status and System Settings links for denied Microphone/Speech/Accessibility permissions; locked language switching while recording; cancelled stale LLM Settings test tasks on Save/edit/close; fixed HUD exit animation to start from live presentation transform and keep waveform visible until fade-out completes.
-- **CI/CD & Packaging**: Validated SemVer release tags and passed versions via `env`, pinned GitHub Actions to commit SHAs, narrowed workflow permissions to least-privilege (`publish` job only holds `contents: write`), handled existing draft releases, updated `CFBundleVersion` per build, and bundled `LICENSE` in `.app`/`.zip`/`.dmg`.
+- **Cancellation & Clipboard Safety (P1)**: Checked `Task.isCancelled` and focus synchronously before any clipboard write or `Cmd+V` post (eliminating post-cancel injection), kept the 220ms post-paste retention & restoration phase uncancellable once `Cmd+V` is posted, verified `changeCount` around snapshot reads, and checked `setString`/`setData`/`writeObjects` return values.
+- **Fail-Closed Focus Binding & A→B→A Detection (P1)**: Made focus binding fail-closed when frontmost PID is unavailable, observed `NSWorkspace.didActivateApplicationNotification` throughout the session to catch A→B→A switches, and re-verified focus synchronously immediately before `Cmd+V` (closing the 45ms CJK switch window).
+- **Keychain Error Propagation & Atomic Settings Save (P1)**: Propagated `OSStatus` errors from `KeychainSecretStore`, restricted `SecItemAdd` fallback to `errSecItemNotFound`, persisted Keychain before updating Base URL/Model or clearing legacy `UserDefaults`, and displayed explicit save errors in Settings UI.
+- **LLM Redirect Policy, Truncation & Output Guard (P1/P2/P3)**: Added `StrictRedirectDelegate` to block HTTP downgrades and cross-origin redirects; rejected `finish_reason="length"`/`"content_filter"` truncated outputs; added deterministic runtime conservative-output guard with raw-transcript fallback.
+- **Fn Monitor & Event Tap Health (P2/P3)**: Tagged synthetic `Cmd+V` events and ignored synthetic `keyDown` events; added `Fn+CapsLock` combo cancellation; verified `CGEvent.tapIsEnabled` on startup and after `tapDisabled` recovery, surfacing monitor-inactive state in the menu bar.
+- **Speech Terminal Latching & Error Cleanup (P2)**: Latched early final/error outcomes under `stateQueue` so `stopRecording` consumes them immediately without 2s timeout; stopped audio capture and reset session state immediately on fatal recognition errors during recording.
+- **HUD & Notification Isolation (P3)**: Added `.hiding` state in `FloatingHUDPanel` so reentrant `hide()` never stops the waveform early; guarded LLM `catch` block against stale cancelled tasks polluting newer session notices.
+- **Release & Docs Hardening (P2/P3)**: Enforced strict SemVer 2.0.0 validation, separated numeric `CFBundleShortVersionString` from prerelease suffixes, marked prerelease tags with `--prerelease`, prevented overwriting already-published release assets, documented Apple Speech network boundary and Apple Silicon vs Intel build expectations, and expanded automated test coverage.
 
 ## 0.0.1
 

@@ -64,6 +64,7 @@ public final class SpeechRecognizerService: SpeechRecognizing {
     private var currentSessionID: UInt64 = 0
     private var latestTranscript: String = ""
     private var isRecording = false
+    private var latchedTerminalOutcome: SpeechRecognitionOutcome?
     private var finalResultContinuation: CheckedContinuation<SpeechRecognitionOutcome, Never>?
     private var finalTimeoutWorkItem: DispatchWorkItem?
 
@@ -136,12 +137,12 @@ public final class SpeechRecognizerService: SpeechRecognizing {
             throw SpeechServiceError.recognizerUnavailable(language.locale)
         }
 
-        // Clean up any previous session and allocate a new session generation under stateQueue
         let (sessionID, staleContinuation): (UInt64, CheckedContinuation<SpeechRecognitionOutcome, Never>?) = stateQueue.sync {
             let cont = cleanupLocked(cancelPendingContinuation: true)
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
             latestTranscript = ""
+            latchedTerminalOutcome = nil
             isRecording = false
             return (currentSessionID, cont)
         }
@@ -188,18 +189,21 @@ public final class SpeechRecognizerService: SpeechRecognizing {
                 let text = result.bestTranscription.formattedString
                 let isFinal = result.isFinal
 
-                let (isCurrent, contToResume): (Bool, CheckedContinuation<SpeechRecognitionOutcome, Never>?) = self.stateQueue.sync {
+                let (isCurrent, contToResume, outcome): (Bool, CheckedContinuation<SpeechRecognitionOutcome, Never>?, SpeechRecognitionOutcome?) = self.stateQueue.sync {
                     guard self.currentSessionID == sessionID else {
-                        return (false, nil)
+                        return (false, nil, nil)
                     }
                     self.latestTranscript = text
-                    if isFinal, let cont = self.finalResultContinuation {
-                        self.finalResultContinuation = nil
-                        self.finalTimeoutWorkItem?.cancel()
-                        self.finalTimeoutWorkItem = nil
-                        return (true, cont)
+                    if isFinal {
+                        let finalOutcome = SpeechRecognitionOutcome(
+                            text: text.trimmingCharacters(in: .whitespacesAndNewlines),
+                            isFinal: true,
+                            timedOut: false
+                        )
+                        let cont = self.deliverOrLatchTerminalLocked(outcome: finalOutcome)
+                        return (true, cont, finalOutcome)
                     }
-                    return (true, nil)
+                    return (true, nil, nil)
                 }
 
                 guard isCurrent else { return }
@@ -209,39 +213,36 @@ public final class SpeechRecognizerService: SpeechRecognizing {
                     self.onPartialResult?(sessionID, text)
                 }
 
-                if let cont = contToResume {
-                    cont.resume(returning: SpeechRecognitionOutcome(
-                        text: text.trimmingCharacters(in: .whitespacesAndNewlines),
-                        isFinal: true,
-                        timedOut: false
-                    ))
+                if let cont = contToResume, let outcome = outcome {
+                    cont.resume(returning: outcome)
                 }
             }
 
             if let error = error {
-                let (shouldNotifyError, contToResume, fallbackText): (Bool, CheckedContinuation<SpeechRecognitionOutcome, Never>?, String) = self.stateQueue.sync {
+                let (shouldNotifyError, contToResume, outcome): (Bool, CheckedContinuation<SpeechRecognitionOutcome, Never>?, SpeechRecognitionOutcome?) = self.stateQueue.sync {
                     guard self.currentSessionID == sessionID else {
-                        return (false, nil, "")
+                        return (false, nil, nil)
                     }
-                    let transcript = self.latestTranscript
-                    if let cont = self.finalResultContinuation {
-                        self.finalResultContinuation = nil
-                        self.finalTimeoutWorkItem?.cancel()
-                        self.finalTimeoutWorkItem = nil
-                        return (false, cont, transcript)
-                    }
-                    return (self.isRecording, nil, transcript)
-                }
-
-                if let cont = contToResume {
-                    cont.resume(returning: SpeechRecognitionOutcome(
-                        text: fallbackText.trimmingCharacters(in: .whitespacesAndNewlines),
+                    let fallbackOutcome = SpeechRecognitionOutcome(
+                        text: self.latestTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
                         isFinal: false,
                         timedOut: false
-                    ))
+                    )
+                    if self.isRecording {
+                        // Fatal error while actively recording: stop audio capture immediately
+                        _ = self.cleanupLocked(cancelPendingContinuation: false)
+                        self.latchedTerminalOutcome = fallbackOutcome
+                        return (true, nil, nil)
+                    } else {
+                        let cont = self.deliverOrLatchTerminalLocked(outcome: fallbackOutcome)
+                        return (false, cont, fallbackOutcome)
+                    }
+                }
+
+                if let cont = contToResume, let outcome = outcome {
+                    cont.resume(returning: outcome)
                 } else if shouldNotifyError {
                     DispatchQueue.main.async {
-                        guard self.isActiveSession(sessionID) else { return }
                         self.onError?(sessionID, error)
                     }
                 }
@@ -268,9 +269,18 @@ public final class SpeechRecognizerService: SpeechRecognizing {
     }
 
     public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
-        let shouldWait: Bool = stateQueue.sync {
-            guard currentSessionID == sessionID, isRecording else {
-                return false
+        let earlyOutcome: SpeechRecognitionOutcome? = stateQueue.sync {
+            guard currentSessionID == sessionID else {
+                return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
+            }
+            // If terminal outcome already latched before stopRecording was called, consume immediately
+            if let latched = latchedTerminalOutcome {
+                latchedTerminalOutcome = nil
+                _ = cleanupLocked(cancelPendingContinuation: false)
+                return latched
+            }
+            guard isRecording else {
+                return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
             }
             isRecording = false
             if let engine = audioEngine {
@@ -280,11 +290,18 @@ public final class SpeechRecognizerService: SpeechRecognizing {
                 }
             }
             recognitionRequest?.endAudio()
-            return recognitionTask != nil
+            if recognitionTask == nil {
+                return SpeechRecognitionOutcome(
+                    text: latestTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
+                    isFinal: false,
+                    timedOut: false
+                )
+            }
+            return nil
         }
 
-        guard shouldWait else {
-            return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
+        if let early = earlyOutcome {
+            return early
         }
 
         let timeoutSeconds = finalResultTimeoutSeconds
@@ -292,8 +309,22 @@ public final class SpeechRecognizerService: SpeechRecognizing {
             var immediateOutcome: SpeechRecognitionOutcome?
 
             stateQueue.sync {
-                guard self.currentSessionID == sessionID, self.recognitionTask != nil else {
+                guard self.currentSessionID == sessionID else {
                     immediateOutcome = SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
+                    return
+                }
+                // Check again in case final/error arrived between endAudio() and continuation registration
+                if let latched = self.latchedTerminalOutcome {
+                    self.latchedTerminalOutcome = nil
+                    immediateOutcome = latched
+                    return
+                }
+                guard self.recognitionTask != nil else {
+                    immediateOutcome = SpeechRecognitionOutcome(
+                        text: self.latestTranscript.trimmingCharacters(in: .whitespacesAndNewlines),
+                        isFinal: false,
+                        timedOut: false
+                    )
                     return
                 }
 
@@ -348,6 +379,25 @@ public final class SpeechRecognizerService: SpeechRecognizing {
         contToResume?.resume(returning: SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false))
     }
 
+    /// Single terminal-claim primitive (must be called on `stateQueue`).
+    /// If a continuation is already waiting, claims and returns it; otherwise latches the outcome
+    /// so `stopRecording` consumes it immediately without waiting for timeout.
+    private func deliverOrLatchTerminalLocked(
+        outcome: SpeechRecognitionOutcome
+    ) -> CheckedContinuation<SpeechRecognitionOutcome, Never>? {
+        if let cont = finalResultContinuation {
+            finalResultContinuation = nil
+            finalTimeoutWorkItem?.cancel()
+            finalTimeoutWorkItem = nil
+            latchedTerminalOutcome = nil
+            return cont
+        }
+        if latchedTerminalOutcome == nil {
+            latchedTerminalOutcome = outcome
+        }
+        return nil
+    }
+
     private func isActiveSession(_ sessionID: UInt64) -> Bool {
         stateQueue.sync {
             currentSessionID == sessionID && isRecording
@@ -359,6 +409,7 @@ public final class SpeechRecognizerService: SpeechRecognizing {
         isRecording = false
         finalTimeoutWorkItem?.cancel()
         finalTimeoutWorkItem = nil
+        latchedTerminalOutcome = nil
 
         let pendingCont: CheckedContinuation<SpeechRecognitionOutcome, Never>?
         if cancelPendingContinuation {

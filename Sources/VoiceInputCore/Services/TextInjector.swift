@@ -2,17 +2,25 @@ import AppKit
 import Carbon
 import Foundation
 
+public enum VoiceInputEventMarker {
+    /// Dedicated eventSourceUserData marker for synthetic Cmd+V events posted by TextInjector.
+    public static let syntheticEventTag: Int64 = 0x5649_4E50 // "VINP"
+}
+
 public enum TextInjectionOutcome: Equatable, Sendable {
     case injected
     case skippedEmpty
+    case cancelled
+    case failedFocusMismatch
     case failedCJKSwitch
+    case failedClipboardWrite
     case failedEventCreation
 }
 
 @MainActor
 public protocol TextInjecting: AnyObject {
     @discardableResult
-    func inject(_ text: String) async -> TextInjectionOutcome
+    func inject(_ text: String, validateFocus: @escaping @MainActor () -> Bool) async -> TextInjectionOutcome
 }
 
 @MainActor
@@ -23,18 +31,34 @@ public final class TextInjector: TextInjecting {
 
     private struct ClipboardSnapshot {
         let items: [PasteboardItemSnapshot]
-        let hasUnreadablePromisedItems: Bool
+        let isValidForRestore: Bool
+        let changeCountAtSnapshot: Int
     }
 
-    public init() {}
+    private let cjkSwitchDelayNanoseconds: UInt64
+    private let postPasteRetentionNanoseconds: UInt64
+
+    public init(
+        cjkSwitchDelayNanoseconds: UInt64 = 45_000_000,
+        postPasteRetentionNanoseconds: UInt64 = 220_000_000
+    ) {
+        self.cjkSwitchDelayNanoseconds = cjkSwitchDelayNanoseconds
+        self.postPasteRetentionNanoseconds = postPasteRetentionNanoseconds
+    }
 
     /// Injects text into the currently focused input field via clipboard + Cmd+V.
-    /// Temporarily switches CJK input sources to an ASCII layout during paste,
-    /// snapshots the clipboard immediately before writing, and restores both
-    /// the original input source and clipboard (when safely readable and unmodified).
+    /// - Checks cancellation and focus before any clipboard/event side effect, including
+    ///   immediately after the CJK input-source switch delay (zero suspension points before posting Cmd+V).
+    /// - Once Cmd+V is posted, post-paste retention and clipboard/input-source cleanup run in an
+    ///   uncancellable completion phase so cancelling a session never truncates the 220ms paste window.
     @discardableResult
-    public func inject(_ text: String) async -> TextInjectionOutcome {
+    public func inject(
+        _ text: String,
+        validateFocus: @escaping @MainActor () -> Bool = { true }
+    ) async -> TextInjectionOutcome {
         guard !text.isEmpty else { return .skippedEmpty }
+        guard !Task.isCancelled else { return .cancelled }
+        guard validateFocus() else { return .failedFocusMismatch }
 
         // Detect CJK input method and temporarily switch to ASCII (ABC/US)
         var originalInputSource: TISInputSource?
@@ -46,43 +70,75 @@ public final class TextInjector: TextInjecting {
                 return .failedCJKSwitch
             }
             originalInputSource = current
-            try? await Task.sleep(nanoseconds: 45_000_000) // 45ms for layout switch
-        }
 
-        // Always restore original input source if switched, even on early exit
-        defer {
-            if let original = originalInputSource {
-                if !InputSourceManager.selectInputSource(original) {
-                    NSLog("VoiceInput: Warning - failed to restore original CJK input source.")
-                }
+            do {
+                try await Task.sleep(nanoseconds: cjkSwitchDelayNanoseconds)
+            } catch {
+                restoreInputSourceIfNeeded(originalInputSource)
+                return .cancelled
             }
         }
 
-        // Snapshot clipboard immediately before overwriting to minimize race window
+        // Final synchronous checks right before writing clipboard and posting Cmd+V (no await after this!)
+        guard !Task.isCancelled else {
+            restoreInputSourceIfNeeded(originalInputSource)
+            return .cancelled
+        }
+        guard validateFocus() else {
+            restoreInputSourceIfNeeded(originalInputSource)
+            return .failedFocusMismatch
+        }
+
+        // Snapshot clipboard immediately before overwriting and verify changeCount consistency
         let pasteboard = NSPasteboard.general
         let savedClipboard = snapshotPasteboard(pasteboard)
 
         pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        guard pasteboard.setString(text, forType: .string) else {
+            NSLog("VoiceInput: Failed to write text to NSPasteboard.")
+            if savedClipboard.isValidForRestore {
+                _ = restorePasteboard(pasteboard, snapshot: savedClipboard)
+            }
+            restoreInputSourceIfNeeded(originalInputSource)
+            return .failedClipboardWrite
+        }
         let injectedChangeCount = pasteboard.changeCount
 
-        // Simulate Cmd+V
+        // Simulate Cmd+V (tagged with syntheticEventTag so FnKeyMonitor ignores our own event)
         guard postCommandV() else {
-            if !savedClipboard.hasUnreadablePromisedItems && pasteboard.changeCount == injectedChangeCount {
-                restorePasteboard(pasteboard, snapshot: savedClipboard)
+            if savedClipboard.isValidForRestore && pasteboard.changeCount == injectedChangeCount {
+                _ = restorePasteboard(pasteboard, snapshot: savedClipboard)
             }
+            restoreInputSourceIfNeeded(originalInputSource)
             return .failedEventCreation
         }
 
-        // Allow target application (including Electron/web apps) time to consume Cmd+V
-        try? await Task.sleep(nanoseconds: 220_000_000) // 220ms
-
-        // Restore clipboard only if nothing else modified it and snapshot is complete
-        if pasteboard.changeCount == injectedChangeCount && !savedClipboard.hasUnreadablePromisedItems {
-            restorePasteboard(pasteboard, snapshot: savedClipboard)
+        // Uncancellable post-paste retention & restoration phase:
+        // Do NOT let parent Task cancellation truncate the 220ms window after Cmd+V was already posted.
+        let retentionDelay = postPasteRetentionNanoseconds
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let delaySeconds = Double(retentionDelay) / 1_000_000_000.0
+            DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds) { [weak self] in
+                if let self = self {
+                    self.restoreInputSourceIfNeeded(originalInputSource)
+                    if pasteboard.changeCount == injectedChangeCount && savedClipboard.isValidForRestore {
+                        if !self.restorePasteboard(pasteboard, snapshot: savedClipboard) {
+                            NSLog("VoiceInput: Warning - failed to restore original clipboard contents.")
+                        }
+                    }
+                }
+                continuation.resume()
+            }
         }
 
         return .injected
+    }
+
+    private func restoreInputSourceIfNeeded(_ original: TISInputSource?) {
+        guard let original = original else { return }
+        if !InputSourceManager.selectInputSource(original) {
+            NSLog("VoiceInput: Warning - failed to restore original CJK input source.")
+        }
     }
 
     private func postCommandV() -> Bool {
@@ -96,6 +152,8 @@ public final class TextInjector: TextInjecting {
 
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
+        keyDown.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
 
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
@@ -103,8 +161,10 @@ public final class TextInjector: TextInjecting {
     }
 
     private func snapshotPasteboard(_ pasteboard: NSPasteboard) -> ClipboardSnapshot {
+        let startChangeCount = pasteboard.changeCount
         guard let items = pasteboard.pasteboardItems, !items.isEmpty else {
-            return ClipboardSnapshot(items: [], hasUnreadablePromisedItems: false)
+            let valid = (pasteboard.changeCount == startChangeCount)
+            return ClipboardSnapshot(items: [], isValidForRestore: valid, changeCountAtSnapshot: startChangeCount)
         }
 
         var snapshots: [PasteboardItemSnapshot] = []
@@ -126,20 +186,31 @@ public final class TextInjector: TextInjecting {
             }
         }
 
-        return ClipboardSnapshot(items: snapshots, hasUnreadablePromisedItems: hasUnreadable)
+        // If another app mutated the clipboard during snapshot reading, do not restore a stale snapshot
+        let unchangedDuringRead = (pasteboard.changeCount == startChangeCount)
+        return ClipboardSnapshot(
+            items: snapshots,
+            isValidForRestore: !hasUnreadable && unchangedDuringRead,
+            changeCountAtSnapshot: startChangeCount
+        )
     }
 
-    private func restorePasteboard(_ pasteboard: NSPasteboard, snapshot: ClipboardSnapshot) {
+    @discardableResult
+    private func restorePasteboard(_ pasteboard: NSPasteboard, snapshot: ClipboardSnapshot) -> Bool {
         pasteboard.clearContents()
-        guard !snapshot.items.isEmpty else { return }
+        guard !snapshot.items.isEmpty else { return true }
 
+        var allDataSet = true
         let restoredItems: [NSPasteboardItem] = snapshot.items.map { itemSnapshot in
             let item = NSPasteboardItem()
             for (type, data) in itemSnapshot.dataByType {
-                item.setData(data, forType: type)
+                if !item.setData(data, forType: type) {
+                    allDataSet = false
+                }
             }
             return item
         }
-        pasteboard.writeObjects(restoredItems)
+        let written = pasteboard.writeObjects(restoredItems)
+        return allDataSet && written
     }
 }

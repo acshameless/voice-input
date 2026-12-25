@@ -13,12 +13,34 @@ public protocol HUDPresenting: AnyObject {
 
 @MainActor
 public protocol FocusTracking: AnyObject {
+    var onFrontmostAppChanged: ((pid_t?) -> Void)? { get set }
     func currentFrontmostAppPID() -> pid_t?
 }
 
 @MainActor
 public final class WorkspaceFocusTracker: FocusTracking {
-    public init() {}
+    public var onFrontmostAppChanged: ((pid_t?) -> Void)?
+    private var observer: NSObjectProtocol?
+
+    public init() {
+        observer = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let pid = app?.processIdentifier
+            Task { @MainActor [weak self] in
+                self?.onFrontmostAppChanged?(pid)
+            }
+        }
+    }
+
+    deinit {
+        if let observer = observer {
+            NSWorkspace.shared.notificationCenter.removeObserver(observer)
+        }
+    }
 
     public func currentFrontmostAppPID() -> pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
@@ -26,7 +48,7 @@ public final class WorkspaceFocusTracker: FocusTracking {
 }
 
 /// Coordinates the full dictation session lifecycle with strict session generation isolation,
-/// idempotent stopping, focus binding, and error feedback.
+/// idempotent stopping, fail-closed focus binding (including A->B->A detection), and error feedback.
 @MainActor
 public final class DictationSessionController {
     public enum SessionState: Equatable {
@@ -53,6 +75,7 @@ public final class DictationSessionController {
     private let hud: HUDPresenting
 
     private var targetAppPID: pid_t?
+    private var focusChangedDuringSession = false
     private var activeTask: Task<Void, Never>?
 
     public init(
@@ -70,10 +93,21 @@ public final class DictationSessionController {
         self.focusTracker = focusTracker
         self.hud = hud
 
-        bindSpeechCallbacks()
+        bindCallbacks()
     }
 
-    private func bindSpeechCallbacks() {
+    private func bindCallbacks() {
+        focusTracker.onFrontmostAppChanged = { [weak self] newPID in
+            guard let self = self else { return }
+            guard case .idle = self.state else {
+                // Any switch away from the bound target PID (including nil or A->B->A) latches focus loss
+                if let expected = self.targetAppPID, newPID != expected {
+                    self.focusChangedDuringSession = true
+                }
+                return
+            }
+        }
+
         speechService.onPartialResult = { [weak self] sessionID, text in
             Task { @MainActor [weak self] in
                 guard let self = self,
@@ -98,8 +132,10 @@ public final class DictationSessionController {
                       case .recording(let activeID, _) = self.state,
                       activeID == sessionID else { return }
                 NSLog("VoiceInput speech error: \(error.localizedDescription)")
+                self.speechService.cancelRecording(sessionID: sessionID)
                 self.onStatusMessage?("Speech error: \(error.localizedDescription)")
                 self.hud.showTemporaryNotice("Speech error")
+                self.finishSessionIfCurrent(sessionID)
             }
         }
     }
@@ -107,8 +143,16 @@ public final class DictationSessionController {
     public func handleFnDown() {
         guard case .idle = state else { return }
 
+        // Fail-closed: require a known frontmost application PID to bind focus
+        guard let frontmostPID = focusTracker.currentFrontmostAppPID() else {
+            onStatusMessage?("No focused target app detected")
+            hud.showTemporaryNotice("No target app")
+            return
+        }
+
         let language = settings.language
-        targetAppPID = focusTracker.currentFrontmostAppPID()
+        targetAppPID = frontmostPID
+        focusChangedDuringSession = false
 
         do {
             let sessionID = try speechService.startRecording(language: language)
@@ -117,6 +161,7 @@ public final class DictationSessionController {
             hud.showRecording(placeholder: "Listening...")
         } catch {
             targetAppPID = nil
+            focusChangedDuringSession = false
             NSLog("VoiceInput failed to start recording: \(error.localizedDescription)")
             onStatusMessage?(error.localizedDescription)
             hud.showTemporaryNotice(error.localizedDescription)
@@ -137,7 +182,9 @@ public final class DictationSessionController {
             let outcome = await self.speechService.stopRecording(sessionID: sessionID)
 
             // Verify session was not cancelled or superseded while awaiting
-            guard case .stopping(let currentID) = self.state, currentID == sessionID else {
+            guard !Task.isCancelled,
+                  case .stopping(let currentID) = self.state,
+                  currentID == sessionID else {
                 return
             }
 
@@ -157,29 +204,43 @@ public final class DictationSessionController {
                 self.state = .refining(sessionID: sessionID)
                 self.hud.showRefining()
 
+                let config = self.settings.llmConfiguration
                 do {
-                    finalText = try await self.llmRefiner.refine(
-                        text: rawText,
-                        baseURL: self.settings.llmBaseURL,
-                        apiKey: self.settings.llmAPIKey,
-                        model: self.settings.llmModel
-                    )
+                    finalText = try await self.llmRefiner.refine(text: rawText, configuration: config)
                 } catch {
+                    // Check cancellation & session identity FIRST so stale cancelled LLM errors
+                    // never pollute a newer session's menu notice
+                    guard !Task.isCancelled,
+                          case .refining(let currentID) = self.state,
+                          currentID == sessionID else {
+                        return
+                    }
                     NSLog("VoiceInput LLM refinement failed (falling back to raw text): \(error.localizedDescription)")
                     self.onStatusMessage?("LLM failed; injected raw text")
                     finalText = rawText
                 }
 
                 // Re-verify session identity after LLM await
-                guard case .refining(let currentID) = self.state, currentID == sessionID else {
+                guard !Task.isCancelled,
+                      case .refining(let currentID) = self.state,
+                      currentID == sessionID else {
                     return
                 }
             }
 
-            // Focus binding check before injection
-            let currentPID = self.focusTracker.currentFrontmostAppPID()
-            if let expectedPID = capturedTargetPID, let activePID = currentPID, expectedPID != activePID {
-                NSLog("VoiceInput: Focus changed during dictation (PID \(expectedPID) -> \(activePID)); cancelling injection.")
+            // Focus validator (fail-closed, includes A->B->A latch, re-checked synchronously right before Cmd+V)
+            let validateFocus: @MainActor () -> Bool = { [weak self] in
+                guard let self = self,
+                      let expectedPID = capturedTargetPID,
+                      !self.focusChangedDuringSession,
+                      let activePID = self.focusTracker.currentFrontmostAppPID() else {
+                    return false
+                }
+                return activePID == expectedPID
+            }
+
+            guard validateFocus() else {
+                NSLog("VoiceInput: Focus changed or lost during dictation; cancelling injection.")
                 self.onStatusMessage?("Focus changed — injection cancelled")
                 self.hud.showTemporaryNotice("Focus changed — cancelled")
                 self.finishSessionIfCurrent(sessionID)
@@ -187,11 +248,25 @@ public final class DictationSessionController {
             }
 
             self.hud.hide(completion: nil)
-            let injectionResult = await self.textInjector.inject(finalText)
-            if injectionResult == .failedCJKSwitch {
+            let injectionResult = await self.textInjector.inject(finalText, validateFocus: validateFocus)
+
+            guard self.isCurrentSession(sessionID) else { return }
+
+            switch injectionResult {
+            case .injected, .skippedEmpty, .cancelled:
+                break
+            case .failedFocusMismatch:
+                self.onStatusMessage?("Focus changed — injection cancelled")
+                self.hud.showTemporaryNotice("Focus changed — cancelled")
+            case .failedCJKSwitch:
                 self.onStatusMessage?("Failed to switch CJK input source; paste cancelled")
-            } else if injectionResult == .failedEventCreation {
+                self.hud.showTemporaryNotice("Input source switch failed")
+            case .failedClipboardWrite:
+                self.onStatusMessage?("Failed to write clipboard; paste cancelled")
+                self.hud.showTemporaryNotice("Clipboard write failed")
+            case .failedEventCreation:
                 self.onStatusMessage?("Failed to simulate Cmd+V")
+                self.hud.showTemporaryNotice("Paste failed")
             }
 
             self.finishSessionIfCurrent(sessionID)
@@ -211,7 +286,17 @@ public final class DictationSessionController {
             speechService.cancelRecording(sessionID: sessionID)
             hud.hide(completion: nil)
             targetAppPID = nil
+            focusChangedDuringSession = false
             state = .idle
+        }
+    }
+
+    private func isCurrentSession(_ sessionID: UInt64) -> Bool {
+        switch state {
+        case .recording(let id, _), .stopping(let id), .refining(let id):
+            return id == sessionID
+        case .idle:
+            return false
         }
     }
 
@@ -221,6 +306,7 @@ public final class DictationSessionController {
             guard id == sessionID else { return }
             activeTask = nil
             targetAppPID = nil
+            focusChangedDuringSession = false
             state = .idle
         case .idle:
             break
