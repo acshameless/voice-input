@@ -21,6 +21,7 @@ build:
 	@mkdir -p "$(MACOS_DIR)" "$(RESOURCES_DIR)"
 	@cp "$(EXECUTABLE)" "$(MACOS_DIR)/$(APP_NAME)"
 	@cp Resources/Info.plist "$(CONTENTS_DIR)/Info.plist"
+	@cp Resources/AppIcon.icns "$(RESOURCES_DIR)/AppIcon.icns"
 	@cp LICENSE "$(RESOURCES_DIR)/LICENSE"
 	@chmod +x "$(MACOS_DIR)/$(APP_NAME)"
 	codesign --force --deep --sign "$(CODESIGN_IDENTITY)" \

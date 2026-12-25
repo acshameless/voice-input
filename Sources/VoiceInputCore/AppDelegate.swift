@@ -102,6 +102,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openPrivacySettings(anchor: "Privacy_SpeechRecognition", promptAccessibility: false)
         }
 
+        menuBar.onOpenAbout = { [weak self] in
+            self?.showAboutPanel()
+        }
+
         menuBar.onQuit = {
             NSApp.terminate(nil)
         }
@@ -188,6 +192,20 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindowController = controller
         }
         settingsWindowController?.showWindowAndFocus()
+    }
+
+    private func showAboutPanel() {
+        NSApp.activate(ignoringOtherApps: true)
+        let credits = NSAttributedString(
+            string: "Hold Fn to dictate anywhere on macOS.\nStreaming Apple Speech Recognition + Optional LLM Refinement.\n\nhttps://github.com/acshameless/voice-input",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: NSColor.secondaryLabelColor
+            ]
+        )
+        NSApp.orderFrontStandardAboutPanel(options: [
+            .credits: credits
+        ])
     }
 
     private func handleFnDownWithPermissionCheck() {

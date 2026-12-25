@@ -17,6 +17,7 @@ public final class MenuBarController: NSObject {
     public var onOpenAccessibilitySettings: (() -> Void)?
     public var onOpenMicrophoneSettings: (() -> Void)?
     public var onOpenSpeechSettings: (() -> Void)?
+    public var onOpenAbout: (() -> Void)?
     public var onQuit: (() -> Void)?
 
     private let settings: AppSettings
@@ -104,6 +105,10 @@ public final class MenuBarController: NSObject {
         menu.addItem(llmParent)
 
         menu.addItem(.separator())
+
+        let aboutItem = NSMenuItem(title: "About VoiceInput", action: #selector(handleOpenAbout), keyEquivalent: "")
+        aboutItem.target = self
+        menu.addItem(aboutItem)
 
         let quitItem = NSMenuItem(title: "Quit VoiceInput", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.target = self
@@ -230,6 +235,10 @@ public final class MenuBarController: NSObject {
 
     @objc private func handleOpenSpeech() {
         onOpenSpeechSettings?()
+    }
+
+    @objc private func handleOpenAbout() {
+        onOpenAbout?()
     }
 
     @objc private func handleQuit() {

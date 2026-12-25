@@ -23,7 +23,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         self.refiner = refiner
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 248),
+            contentRect: NSRect(x: 0, y: 0, width: 472, height: 304),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -67,6 +67,20 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
 
+        let iconView = NSImageView()
+        iconView.image = NSApp.applicationIconImage
+        iconView.imageScaling = .scaleProportionallyUpOrDown
+
+        let headerTitle = NSTextField(labelWithString: "LLM Refinement")
+        headerTitle.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
+
+        let headerSubtitle = NSTextField(labelWithString: "Conservative ASR correction via OpenAI-compatible API (HTTPS or localhost).")
+        headerSubtitle.font = NSFont.systemFont(ofSize: 11.5)
+        headerSubtitle.textColor = .secondaryLabelColor
+
+        let divider = NSBox()
+        divider.boxType = .separator
+
         let baseURLLabel = makeLabel("API Base URL:")
         let apiKeyLabel = makeLabel("API Key:")
         let modelLabel = makeLabel("Model:")
@@ -101,6 +115,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         saveButton.action = #selector(handleSave)
 
         let views: [NSView] = [
+            iconView, headerTitle, headerSubtitle, divider,
             baseURLLabel, baseURLField,
             apiKeyLabel, apiKeyField,
             modelLabel, modelField,
@@ -112,7 +127,24 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         }
 
         NSLayoutConstraint.activate([
-            baseURLLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 24),
+            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
+            iconView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            iconView.widthAnchor.constraint(equalToConstant: 36),
+            iconView.heightAnchor.constraint(equalToConstant: 36),
+
+            headerTitle.topAnchor.constraint(equalTo: iconView.topAnchor, constant: 1),
+            headerTitle.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
+            headerTitle.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+
+            headerSubtitle.topAnchor.constraint(equalTo: headerTitle.bottomAnchor, constant: 2),
+            headerSubtitle.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
+            headerSubtitle.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
+
+            divider.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 14),
+            divider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            divider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+
+            baseURLLabel.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 18),
             baseURLLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
             baseURLLabel.widthAnchor.constraint(equalToConstant: 96),
 
