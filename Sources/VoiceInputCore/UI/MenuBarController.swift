@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 @MainActor
-public final class MenuBarController: NSObject {
+public final class MenuBarController: NSObject, NSMenuDelegate {
     public enum Status: Equatable {
         case idle
         case recording(language: RecognitionLanguage)
@@ -18,6 +18,7 @@ public final class MenuBarController: NSObject {
     public var onOpenAccessibilitySettings: (() -> Void)?
     public var onOpenMicrophoneSettings: (() -> Void)?
     public var onOpenSpeechSettings: (() -> Void)?
+    public var onMenuWillOpen: (() -> Void)?
     public var onOpenAbout: (() -> Void)?
     public var onQuit: (() -> Void)?
 
@@ -52,7 +53,12 @@ public final class MenuBarController: NSObject {
 
     private func configureStatusItem() {
         updateIcon(for: .idle)
+        menu.delegate = self
         statusItem.menu = menu
+    }
+
+    public func menuWillOpen(_ menu: NSMenu) {
+        onMenuWillOpen?()
     }
 
     private func buildMenu() {

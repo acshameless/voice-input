@@ -107,6 +107,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openPrivacySettings(anchor: "Privacy_SpeechRecognition", promptAccessibility: false)
         }
 
+        menuBar.onMenuWillOpen = { [weak self] in
+            guard let self = self else { return }
+            if !self.fnMonitor.isTapActive && FnKeyMonitor.isAccessibilityGranted(prompt: false) {
+                _ = self.fnMonitor.start()
+            }
+            self.refreshPermissionWarnings()
+        }
+
         menuBar.onOpenAbout = { [weak self] in
             self?.showAboutPanel()
         }
@@ -117,10 +125,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startPermissionsAndMonitor() {
-        Task { @MainActor [weak self] in
-            _ = await SpeechRecognizerService.requestPermissions()
-            self?.refreshPermissionWarnings()
-            self?.tryStartFnMonitor(promptIfNeeded: true)
+        // Start global hotkey event tap immediately; never block it behind async Mic/Speech dialogs.
+        tryStartFnMonitor(promptIfNeeded: true)
+        refreshPermissionWarnings()
+
+        let states = SpeechRecognizerService.currentPermissionStates()
+        if states.microphone == .notDetermined || states.speech == .notDetermined {
+            Task { @MainActor [weak self] in
+                _ = await SpeechRecognizerService.requestPermissions()
+                self?.refreshPermissionWarnings()
+            }
         }
     }
 
@@ -216,6 +230,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func handleFnDownWithPermissionCheck() {
         let states = SpeechRecognizerService.currentPermissionStates()
         if states.microphone == .notDetermined || states.speech == .notDetermined {
+            NSApp.activate(ignoringOtherApps: true)
             Task { @MainActor [weak self] in
                 _ = await SpeechRecognizerService.requestPermissions()
                 self?.refreshPermissionWarnings()
