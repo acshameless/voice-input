@@ -300,15 +300,15 @@ public struct AtelierSettingsRootView: View {
 
     private var onDeviceEnginesView: some View {
         VStack(spacing: 12) {
-            // Option 1: Local Whisper Metal
+            // Option 1: Local Whisper Metal (3 Curated Models)
             atelierCard(highlighted: vm.isLocalWhisperActive) {
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .top) {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 8) {
-                                Text("Whisper Large v3 Turbo")
+                                Text("Local Whisper (Metal GPU)")
                                     .font(.system(size: 15, weight: .semibold, design: .serif))
-                                tagPill("Metal GPU · 547 MB")
+                                tagPill("3 Offline Models")
                             }
                             Text("100% offline multilingual ASR (ZH/EN/JA/KO/FR). Auto-sleeps after 5 min idle to reclaim RAM.")
                                 .font(.system(size: 11.5))
@@ -354,38 +354,55 @@ public struct AtelierSettingsRootView: View {
                         .labelsHidden()
                     }
 
-                    if vm.isDownloadingModel {
-                        VStack(alignment: .leading, spacing: 5) {
-                            ProgressView(value: vm.downloadProgress).tint(goldAccent)
-                            HStack {
-                                Text(vm.downloadStatusText).font(.system(size: 11)).foregroundColor(.secondary)
-                                Spacer()
-                                Button("Cancel") { vm.downloadOrCancelLocalModel() }.controlSize(.small)
+                    // 3 Curated On-Device Model Rows
+                    VStack(spacing: 8) {
+                        ForEach(vm.localModelCatalog) { model in
+                            let installed = vm.isLocalModelInstalled(model)
+                            let active = vm.isLocalModelActive(model)
+                            let downloading = (vm.downloadingLocalModelID == model.id)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack(spacing: 6) {
+                                            Text(model.displayName)
+                                                .font(.system(size: 12.5, weight: .semibold))
+                                            tagPill(model.sizeDescription)
+                                        }
+                                        Text(model.detailDescription)
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                    if downloading {
+                                        Button("Cancel") { vm.downloadOrCancelLocalModel(model) }
+                                            .controlSize(.small)
+                                    } else if installed {
+                                        Button(role: .destructive) { vm.deleteLocalModel(model) } label: {
+                                            Image(systemName: "trash")
+                                        }
+                                        .controlSize(.small)
+                                        primaryButton(active ? "Active ✓" : "Activate", disabled: active) {
+                                            vm.activateLocalWhisper(model: model)
+                                        }
+                                    } else {
+                                        Button("Download") { vm.downloadOrCancelLocalModel(model) }
+                                            .controlSize(.small)
+                                    }
+                                }
+                                if downloading {
+                                    ProgressView(value: vm.downloadProgress).tint(goldAccent)
+                                    Text(vm.downloadStatusText)
+                                        .font(.system(size: 10.5))
+                                        .foregroundColor(.secondary)
+                                }
                             }
-                        }
-                    } else {
-                        HStack {
-                            if vm.isLocalModelInstalled {
-                                Label("Weights installed", systemImage: "internaldrive.fill")
-                                    .font(.system(size: 11.5))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                Button(role: .destructive) { vm.deleteLocalModel() } label: {
-                                    Image(systemName: "trash")
-                                }
-                                .controlSize(.small)
-                                primaryButton(vm.isLocalWhisperActive ? "Active" : "Activate Whisper", disabled: vm.isLocalWhisperActive) {
-                                    vm.activateLocalWhisper()
-                                }
-                            } else {
-                                Text("Downloads once to Application Support")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                                primaryButton("Download Model (547 MB)") {
-                                    vm.downloadOrCancelLocalModel()
-                                }
-                            }
+                            .padding(10)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(surfaceTint.opacity(active ? 0.65 : 0.35)))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(active ? gold.opacity(0.75) : cardBorder, lineWidth: active ? 1.2 : 0.8)
+                            )
                         }
                     }
                 }
@@ -687,20 +704,20 @@ public struct AtelierSettingsRootView: View {
                 }
             }
 
-            // Voice Command Mode Guide Card (Option C)
+            // Voice Command Mode Guide Card
             atelierCard(highlighted: false) {
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: "wand.and.stars")
                         .font(.system(size: 18))
                         .foregroundColor(goldAccent)
                         .padding(.top, 2)
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 8) {
-                            Text("Voice Command Mode (选中文本 + Tab 改写)")
+                            Text("Voice Command Mode · 语音指令改写")
                                 .font(.system(size: 13.5, weight: .semibold))
-                            tagPill("Option C")
+                            tagPill("✦ AI Rewrite")
                         }
-                        Text("Highlight any text in any app → hold \(vm.hotkey.shortLabel) → tap Tab to switch the capsule to ✦ Command Mode → speak an instruction like \"Translate to natural English\" or \"Summarize in 3 bullets\".")
+                        Text("Highlight any text in any app → hold \(vm.hotkey.shortLabel) → tap Tab to switch the capsule to purple ✦ Command Mode → speak an instruction (e.g. \"Translate to natural English\", \"Summarize in 3 bullets\", \"Make it more polite\"). Release to replace the selection in place without pressing Enter.")
                             .font(.system(size: 11.5))
                             .foregroundColor(.secondary)
                     }
@@ -729,9 +746,26 @@ public struct AtelierSettingsRootView: View {
                     subtitle: "Compare Raw vs. Refined transcripts or restore any archived clipboard entry in 1 click."
                 )
                 Spacer()
-                if vm.inboxSegment == 0 && !vm.historyRecords.isEmpty {
-                    Button("Clear Transcripts", role: .destructive) { vm.clearHistory() }
+                if vm.inboxSegment == 0 {
+                    HStack(spacing: 8) {
+                        Picker("Max", selection: Binding(
+                            get: { vm.historyLimit },
+                            set: { vm.setHistoryLimit($0) }
+                        )) {
+                            Text("50 条").tag(50)
+                            Text("100 条").tag(100)
+                            Text("200 条").tag(200)
+                            Text("500 条").tag(500)
+                        }
+                        .labelsHidden()
+                        .frame(width: 82)
                         .controlSize(.small)
+
+                        if !vm.historyRecords.isEmpty {
+                            Button("Clear", role: .destructive) { vm.clearHistory() }
+                                .controlSize(.small)
+                        }
+                    }
                 } else if vm.inboxSegment == 1 && !vm.clipboardRecords.isEmpty {
                     Button("Clear Clipboard", role: .destructive) { vm.clearClipboardHistory() }
                         .controlSize(.small)

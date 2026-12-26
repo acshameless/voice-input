@@ -55,11 +55,12 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var hotkey: PushToTalkKey = .fn
     @Published public var downloadSource: ModelDownloadSource = .defaultSource
 
-    // Local Whisper state
+    // Local Whisper state (supports all 3 curated on-device models)
+    @Published public var selectedLocalModelID: String = AppSettings.defaultLocalWhisperModelID
     @Published public var runtimeAvailable: Bool = LocalASRModelManager.isRuntimeAvailable
     @Published public var isInstallingRuntime: Bool = false
-    @Published public var isLocalModelInstalled: Bool = false
-    @Published public var isDownloadingModel: Bool = false
+    @Published public var installedLocalModelIDs: Set<String> = []
+    @Published public var downloadingLocalModelID: String? = nil
     @Published public var downloadProgress: Double = 0
     @Published public var downloadStatusText: String = ""
 
@@ -100,8 +101,9 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var soundFeedbackEnabled: Bool = true
     @Published public var autoPressEnter: Bool = true
     @Published public var smartAppProfilesEnabled: Bool = true
-    @Published public var voiceIsolationEnabled: Bool = true
+    @Published public var voiceIsolationEnabled: Bool = false
     @Published public var provisionalPreviewEnabled: Bool = true
+    @Published public var historyLimit: Int = 100
     @Published public var accentProfile: AccentProfile = .standard
     @Published public var learnedTerms: [String] = []
     @Published public var learnedDictationCount: Int = 0
@@ -139,7 +141,22 @@ public final class SettingsViewModel: ObservableObject {
     public var onSelectHotkey: ((PushToTalkKey) -> Void)?
     public var onOpenPrivacy: ((String, Bool) -> Void)?
 
-    public let featuredLocalModel = LocalWhisperModel.catalog[0]
+    public let localModelCatalog = LocalWhisperModel.catalog
+
+    public var selectedLocalModel: LocalWhisperModel {
+        LocalWhisperModel.find(id: selectedLocalModelID)
+    }
+
+    public func isLocalModelInstalled(_ model: LocalWhisperModel) -> Bool {
+        installedLocalModelIDs.contains(model.id)
+    }
+
+    public func isLocalModelActive(_ model: LocalWhisperModel) -> Bool {
+        activeEngine == .localWhisper &&
+            settings.localWhisperModelID == model.id &&
+            isLocalModelInstalled(model) &&
+            runtimeAvailable
+    }
 
     public init(
         settings: AppSettings = .shared,
@@ -209,8 +226,9 @@ public final class SettingsViewModel: ObservableObject {
         downloadSource = settings.modelDownloadSource
 
         runtimeAvailable = LocalASRModelManager.isRuntimeAvailable
-        isLocalModelInstalled = modelManager.isInstalled(featuredLocalModel)
-        isDownloadingModel = modelManager.isDownloading(featuredLocalModel.id)
+        selectedLocalModelID = settings.localWhisperModelID
+        refreshInstalledLocalModels()
+        downloadingLocalModelID = localModelCatalog.first(where: { modelManager.isDownloading($0.id) })?.id
 
         // Hydrate Cloud API vs LAN Node fields from saved ASR config
         let savedASRURL = settings.asrBaseURL
@@ -247,6 +265,7 @@ public final class SettingsViewModel: ObservableObject {
         smartAppProfilesEnabled = settings.smartAppProfilesEnabled
         voiceIsolationEnabled = settings.voiceIsolationEnabled
         provisionalPreviewEnabled = settings.provisionalPreviewEnabled
+        historyLimit = settings.historyLimit
         accentProfile = PersonalVoiceProfileStore.shared.accent
         learnedTerms = PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 12)
         learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
@@ -308,6 +327,16 @@ public final class SettingsViewModel: ObservableObject {
     public func setProvisionalPreview(_ enabled: Bool) {
         provisionalPreviewEnabled = enabled
         settings.provisionalPreviewEnabled = enabled
+    }
+
+    public func setHistoryLimit(_ limit: Int) {
+        historyLimit = limit
+        settings.historyLimit = limit
+        historyRecords = historyStore.records
+    }
+
+    private func refreshInstalledLocalModels() {
+        installedLocalModelIDs = Set(localModelCatalog.filter { modelManager.isInstalled($0) }.map(\.id))
     }
 
     public func scanLANNodes() {
@@ -394,7 +423,9 @@ public final class SettingsViewModel: ObservableObject {
         llmEnabled = settings.llmEnabled
         sendVoiceProfileToLLM = settings.sendVoiceProfileToLLM
         runtimeAvailable = LocalASRModelManager.isRuntimeAvailable
-        isLocalModelInstalled = modelManager.isInstalled(featuredLocalModel)
+        selectedLocalModelID = settings.localWhisperModelID
+        refreshInstalledLocalModels()
+        historyLimit = settings.historyLimit
         voiceprintFilterEnabled = PersonalVoiceProfileStore.shared.voiceprintFilterEnabled
         voiceprintSamplesCount = PersonalVoiceProfileStore.shared.voiceprintSamplesCount
         learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
@@ -413,7 +444,7 @@ public final class SettingsViewModel: ObservableObject {
         case .appleSpeech:
             return "Apple"
         case .localWhisper:
-            return isLocalModelInstalled ? "Whisper" : "Apple"
+            return isLocalWhisperActive ? "Whisper" : "Apple"
         case .whisperAPI:
             let preset = ASRProviderPreset.detect(from: settings.asrBaseURL)
             if preset == .dashScope { return "Qwen3" }
@@ -437,7 +468,9 @@ public final class SettingsViewModel: ObservableObject {
     }
 
     public var isLocalWhisperActive: Bool {
-        activeEngine == .localWhisper && isLocalModelInstalled && runtimeAvailable
+        activeEngine == .localWhisper &&
+            installedLocalModelIDs.contains(settings.localWhisperModelID) &&
+            runtimeAvailable
     }
 
     // MARK: - Actions: Language & Hotkey
@@ -558,39 +591,46 @@ public final class SettingsViewModel: ObservableObject {
         }
     }
 
-    public func activateLocalWhisper() {
+    public func activateLocalWhisper(model: LocalWhisperModel? = nil) {
+        let target = model ?? selectedLocalModel
         guard runtimeAvailable else {
             setASRStatus("Install the whisper.cpp Metal runtime first.", isError: true)
             return
         }
-        guard isLocalModelInstalled else {
-            setASRStatus("Download Whisper Large v3 Turbo first.", isError: true)
+        guard isLocalModelInstalled(target) else {
+            setASRStatus("Download \(target.displayName) first.", isError: true)
             return
         }
-        settings.localWhisperModelID = featuredLocalModel.id
+        selectedLocalModelID = target.id
+        settings.localWhisperModelID = target.id
         settings.asrEngine = .localWhisper
         activeEngine = .localWhisper
-        setASRStatus("Whisper Large v3 Turbo (On-Device Metal) is now active!", isSuccess: true)
+        setASRStatus("\(target.displayName) (On-Device Metal) is now active!", isSuccess: true)
         onSettingsChanged?()
     }
 
-    public func downloadOrCancelLocalModel() {
-        if isDownloadingModel {
-            modelManager.cancelDownload(modelID: featuredLocalModel.id)
-            isDownloadingModel = false
+    public func downloadOrCancelLocalModel(_ model: LocalWhisperModel? = nil) {
+        let target = model ?? selectedLocalModel
+        if downloadingLocalModelID == target.id {
+            modelManager.cancelDownload(modelID: target.id)
+            downloadingLocalModelID = nil
             downloadProgress = 0
             downloadStatusText = ""
             setASRStatus("Download cancelled.")
             return
         }
 
-        isDownloadingModel = true
+        if let prevID = downloadingLocalModelID {
+            modelManager.cancelDownload(modelID: prevID)
+        }
+        selectedLocalModelID = target.id
+        downloadingLocalModelID = target.id
         downloadProgress = 0
         downloadStatusText = "Connecting to \(downloadSource.displayName)…"
-        setASRStatus("Downloading \(featuredLocalModel.displayName) (\(featuredLocalModel.sizeDescription))…")
+        setASRStatus("Downloading \(target.displayName) (\(target.sizeDescription))…")
 
         modelManager.download(
-            model: featuredLocalModel,
+            model: target,
             source: downloadSource,
             onProgress: { [weak self] progress, receivedMB, totalMB in
                 Task { @MainActor [weak self] in
@@ -602,17 +642,17 @@ public final class SettingsViewModel: ObservableObject {
             onCompletion: { [weak self] result in
                 Task { @MainActor [weak self] in
                     guard let self = self else { return }
-                    self.isDownloadingModel = false
-                    self.isLocalModelInstalled = self.modelManager.isInstalled(self.featuredLocalModel)
+                    self.downloadingLocalModelID = nil
+                    self.refreshInstalledLocalModels()
                     switch result {
                     case .success:
                         self.downloadProgress = 1.0
                         self.downloadStatusText = ""
-                        self.settings.localWhisperModelID = self.featuredLocalModel.id
+                        self.settings.localWhisperModelID = target.id
                         if self.runtimeAvailable {
                             self.settings.asrEngine = .localWhisper
                             self.activeEngine = .localWhisper
-                            self.setASRStatus("Downloaded & activated Whisper Large v3 Turbo!", isSuccess: true)
+                            self.setASRStatus("Downloaded & activated \(target.displayName)!", isSuccess: true)
                         } else {
                             self.setASRStatus("Model downloaded! Install runtime to activate.", isSuccess: true)
                         }
@@ -626,15 +666,21 @@ public final class SettingsViewModel: ObservableObject {
         )
     }
 
-    public func deleteLocalModel() {
+    public func deleteLocalModel(_ model: LocalWhisperModel? = nil) {
+        let target = model ?? selectedLocalModel
         do {
-            try modelManager.deleteModel(featuredLocalModel)
-            isLocalModelInstalled = false
-            if settings.asrEngine == .localWhisper {
-                settings.asrEngine = .appleSpeech
-                activeEngine = .appleSpeech
+            try modelManager.deleteModel(target)
+            refreshInstalledLocalModels()
+            if settings.asrEngine == .localWhisper && settings.localWhisperModelID == target.id {
+                if let fallback = modelManager.firstInstalledModel() {
+                    settings.localWhisperModelID = fallback.id
+                    selectedLocalModelID = fallback.id
+                } else {
+                    settings.asrEngine = .appleSpeech
+                    activeEngine = .appleSpeech
+                }
             }
-            setASRStatus("Removed local Whisper model.")
+            setASRStatus("Removed \(target.displayName).")
             onSettingsChanged?()
         } catch {
             setASRStatus(error.localizedDescription, isError: true)

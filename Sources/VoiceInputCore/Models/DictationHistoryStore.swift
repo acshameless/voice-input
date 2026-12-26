@@ -40,10 +40,10 @@ public extension Notification.Name {
     static let voiceInputHistoryDidChange = Notification.Name("VoiceInput.historyDidChange")
 }
 
-/// Lightweight persisted store of the last 50 dictations for 1-click re-copy and latency inspection.
+/// Lightweight persisted store of recent dictations (default 100, user-configurable) for 青竹传音箱.
 public final class DictationHistoryStore: @unchecked Sendable {
     public static let shared = DictationHistoryStore()
-    public static let maxRecords = 50
+    public static let defaultMaxRecords = 100
 
     private let lock = NSLock()
     private let defaults: UserDefaults
@@ -86,12 +86,23 @@ public final class DictationHistoryStore: @unchecked Sendable {
             languageLabel: languageLabel,
             latencyMs: max(0, latencyMs)
         )
+        let limit = AppSettings.shared.historyLimit
         lock.lock()
         cache.insert(record, at: 0)
-        if cache.count > Self.maxRecords {
-            cache = Array(cache.prefix(Self.maxRecords))
+        if cache.count > limit {
+            cache = Array(cache.prefix(limit))
         }
         persistLocked()
+        lock.unlock()
+        NotificationCenter.default.post(name: .voiceInputHistoryDidChange, object: self)
+    }
+
+    public func trimToLimit(_ limit: Int) {
+        lock.lock()
+        if cache.count > limit {
+            cache = Array(cache.prefix(limit))
+            persistLocked()
+        }
         lock.unlock()
         NotificationCenter.default.post(name: .voiceInputHistoryDidChange, object: self)
     }

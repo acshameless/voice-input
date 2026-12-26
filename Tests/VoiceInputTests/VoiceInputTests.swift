@@ -845,7 +845,7 @@ final class VoiceInputTests: XCTestCase {
     }
 
     func testLocalWhisperCatalogManagerAndTranscriptCleaning() throws {
-        XCTAssertEqual(LocalWhisperModel.catalog.count, 1)
+        XCTAssertEqual(LocalWhisperModel.catalog.count, 3)
         XCTAssertEqual(LocalWhisperModel.catalog.first?.id, "large-v3-turbo-q5_0")
         XCTAssertEqual(LocalWhisperModel.find(id: "large-v3-turbo-q5_0").filename, "ggml-large-v3-turbo-q5_0.bin")
 

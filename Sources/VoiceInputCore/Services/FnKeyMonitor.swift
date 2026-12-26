@@ -18,8 +18,10 @@ public struct FnKeyStateMachine {
     public private(set) var isToggleLocked = false
     public private(set) var fnComboTriggered = false
     private var capsLockActiveAtFnDown = false
+    private var lastTapDownTime: TimeInterval = 0
     private var lastTapUpTime: TimeInterval = 0
-    private static let doubleTapWindow: TimeInterval = 0.36
+    private static let doubleTapWindow: TimeInterval = 0.32
+    private static let maxShortTapDuration: TimeInterval = 0.25
 
     public init(hotkey: PushToTalkKey = .defaultKey) {
         self.hotkey = hotkey
@@ -90,8 +92,10 @@ public struct FnKeyStateMachine {
                         // Quick double-tap enters Hands-Free Toggle Lock mode!
                         isToggleLocked = true
                         lastTapUpTime = 0
+                        lastTapDownTime = 0
                         return .fnToggleLocked(suppressEvent: suppress)
                     }
+                    lastTapDownTime = timestamp ?? 0
                     return .fnDown(suppressEvent: suppress)
                 }
                 return .none(suppressEvent: suppress)
@@ -103,8 +107,12 @@ public struct FnKeyStateMachine {
                     // Release after entering toggle-lock stays recording hands-free
                     return .none(suppressEvent: suppress)
                 }
-                if !wasCombo, let now = timestamp {
+                // Only record a short tap (< 250ms) as eligible for double-tap hands-free lock
+                // so normal back-to-back dictations never accidentally trigger Toggle Lock.
+                if !wasCombo, let now = timestamp, lastTapDownTime > 0, (now - lastTapDownTime) <= Self.maxShortTapDuration {
                     lastTapUpTime = now
+                } else {
+                    lastTapUpTime = 0
                 }
                 return wasCombo ? .none(suppressEvent: suppress) : .fnUp(suppressEvent: suppress)
             } else if isFnDown {

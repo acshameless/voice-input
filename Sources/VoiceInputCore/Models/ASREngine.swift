@@ -173,8 +173,24 @@ public struct LocalWhisperModel: Identifiable, Equatable, Sendable {
             displayName: "Whisper Large v3 Turbo (Q5)",
             filename: "ggml-large-v3-turbo-q5_0.bin",
             sizeDescription: "547 MB",
-            detailDescription: "On-Device Metal Flash-Attn • ZH / EN / JA / KO / FR",
+            detailDescription: "Recommended · Best speed & accuracy balance (ZH / EN / JA / KO / FR)",
             expectedMinBytes: 500_000_000
+        ),
+        LocalWhisperModel(
+            id: "small-q5_1",
+            displayName: "Whisper Small (Q5)",
+            filename: "ggml-small-q5_1.bin",
+            sizeDescription: "190 MB",
+            detailDescription: "Ultra-Fast & Lightweight · Low RAM footprint for older Macs",
+            expectedMinBytes: 170_000_000
+        ),
+        LocalWhisperModel(
+            id: "large-v3-q5_0",
+            displayName: "Whisper Large v3 (Q5)",
+            filename: "ggml-large-v3-q5_0.bin",
+            sizeDescription: "1.08 GB",
+            detailDescription: "Maximum Multilingual Accuracy · Best for heavy accents & complex terms",
+            expectedMinBytes: 980_000_000
         )
     ]
 

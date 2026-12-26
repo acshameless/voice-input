@@ -107,10 +107,11 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
             if engine.isRunning { engine.stop() }
 
             let inputNode = engine.inputNode
-            // Feature #8: Enable macOS hardware VoiceProcessingIO neural noise suppression & echo cancellation
-            let wantVoiceIsolation = AppSettings.shared.voiceIsolationEnabled
-            if inputNode.isVoiceProcessingEnabled != wantVoiceIsolation {
-                try? inputNode.setVoiceProcessingEnabled(wantVoiceIsolation)
+            // Only toggle VoiceProcessingIO when explicitly opted-in (default off to avoid 3ch aggregate device stall)
+            if AppSettings.shared.voiceIsolationEnabled && !inputNode.isVoiceProcessingEnabled {
+                try? inputNode.setVoiceProcessingEnabled(true)
+            } else if !AppSettings.shared.voiceIsolationEnabled && inputNode.isVoiceProcessingEnabled {
+                try? inputNode.setVoiceProcessingEnabled(false)
             }
 
             let inputFormat = inputNode.outputFormat(forBus: 0)

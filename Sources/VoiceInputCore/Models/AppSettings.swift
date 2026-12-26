@@ -31,8 +31,9 @@ public final class AppSettings {
         public static let sendVoiceProfileToLLM = "VoiceInput.sendVoiceProfileToLLM"
         public static let didShowAutoEnterOnboarding = "VoiceInput.didShowAutoEnterOnboarding"
         public static let smartAppProfilesEnabled = "VoiceInput.smartAppProfilesEnabled"
-        public static let voiceIsolationEnabled = "VoiceInput.voiceIsolationEnabled"
+        public static let voiceIsolationEnabled = "VoiceInput.voiceIsolationEnabledV2"
         public static let provisionalPreviewEnabled = "VoiceInput.provisionalPreviewEnabled"
+        public static let historyLimit = "VoiceInput.historyLimit"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -201,11 +202,11 @@ public final class AppSettings {
         }
     }
 
-    /// macOS VoiceProcessingIO neural noise suppression & echo cancellation (default `true`).
+    /// macOS VoiceProcessingIO neural noise suppression (default `false` — opt-in experimental;
+    /// VoiceProcessingIO creates a 3ch aggregate device on some Mac setups that can duck audio or stall).
     public var voiceIsolationEnabled: Bool {
         get {
-            if defaults.object(forKey: Keys.voiceIsolationEnabled) == nil { return true }
-            return defaults.bool(forKey: Keys.voiceIsolationEnabled)
+            defaults.bool(forKey: Keys.voiceIsolationEnabled)
         }
         set {
             defaults.set(newValue, forKey: Keys.voiceIsolationEnabled)
@@ -221,6 +222,20 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue, forKey: Keys.provisionalPreviewEnabled)
+            notifySettingsChanged()
+        }
+    }
+
+    /// Configurable Transcript Inbox capacity (default 100; options: 50 / 100 / 200 / 500).
+    public var historyLimit: Int {
+        get {
+            let stored = defaults.integer(forKey: Keys.historyLimit)
+            return stored > 0 ? stored : 100
+        }
+        set {
+            let clamped = max(20, min(1000, newValue))
+            defaults.set(clamped, forKey: Keys.historyLimit)
+            DictationHistoryStore.shared.trimToLimit(clamped)
             notifySettingsChanged()
         }
     }
