@@ -887,39 +887,41 @@
     </section>
 
     <section class="salon" id="privacy">
-      <div class="container" style="display:flex; flex-direction:column; gap:32px;">
-        <div>
-          <div class="salon-head" style="margin-bottom: 24px;">
-            <h2>透明的数据边界与原生安全</h2>
-            <p>所有敏感配置与外发路径保持克制、明晰，无隐藏遥测。</p>
-          </div>
-          <ul class="clean-list">
-            <li><strong>本机自适应语音记忆</strong>：高频词、专有名词、地区口音（英/美/澳/粤/川渝等）与语气特征 100% 仅保存在本机，越说越准且绝不上传云端。</li>
-            <li><strong>极低资源占用（5 分钟自动休眠）</strong>：待机仅占约 <strong>35 MB 内存 / 0% CPU</strong>；本地离线 Whisper 闲置 5 分钟自动休眠释放约 700 MB 显存与内存。</li>
-            <li><strong>基础配置要求</strong>：云端 / Apple Speech 模式需 macOS 14+ 或 Windows 10+、双核 CPU、50 MB 硬盘；本地离线 Whisper 推荐 Apple Silicon (M1+) 或 4 核 CPU、8 GB+ 内存、600 MB 硬盘。</li>
-            <li><strong>Keychain / DPAPI 加密存储</strong>：API Key 仅存于系统钥匙串或 Windows DPAPI，强制 HTTPS 与防重定向。</li>
-          </ul>
+      <div class="container">
+        <div class="salon-head" style="margin-bottom: 24px;">
+          <h2>透明的数据边界与原生安全</h2>
+          <p>所有敏感配置与外发路径保持克制、明晰，无隐藏遥测。</p>
         </div>
-
-        <div class="install-box">
-          <div class="install-head">
-            <span>终端一行命令直接安装（自动校验 SHA-256）</span>
-            <button type="button" class="copy-trigger" id="copyCmdBtn">复制命令</button>
-          </div>
-          <pre class="install-code" id="installCode">curl -fsSL https://raw.githubusercontent.com/acshameless/voice-input/main/install.sh | sh</pre>
-        </div>
+        <ul class="clean-list">
+          <li><strong>本机自适应语音记忆</strong>：高频词、专有名词、地区口音（英/美/澳/粤/川渝等）与语气特征 100% 仅保存在本机，越说越准且绝不上传云端。</li>
+          <li><strong>极低资源占用（5 分钟自动休眠）</strong>：待机仅占约 <strong>35 MB 内存 / 0% CPU</strong>；本地离线 Whisper 闲置 5 分钟自动休眠释放约 700 MB 显存与内存。</li>
+          <li><strong>基础配置要求</strong>：云端 / Apple Speech 模式需 macOS 14+ 或 Windows 10+、双核 CPU、50 MB 硬盘；本地离线 Whisper 推荐 Apple Silicon (M1+) 或 4 核 CPU、8 GB+ 内存、600 MB 硬盘。</li>
+          <li><strong>Keychain / DPAPI 加密存储</strong>：API Key 仅存于系统钥匙串或 Windows DPAPI，强制 HTTPS 与防重定向。</li>
+        </ul>
       </div>
     </section>
 
     <section class="closing-band" id="download">
       <div class="container">
-        <h2>下载安装包，拖入应用程序即用</h2>
-        <p>免费开源（MIT 协议）。下载 .dmg 镜像拖进 Applications 即可运行，无需克隆仓库或编译源码。</p>
-        <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-          下载最新版 VoiceInput (.dmg)
-        </a>
+        <h2>下载安装包，开箱即用</h2>
+        <p>免费开源（MIT 协议）。macOS 拖入 Applications 即可运行，Windows 解压即用；亦支持终端一行命令直接安装。</p>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
+            下载 macOS 版 (.dmg)
+          </a>
+          <a class="btn-gold" style="background:transparent; color:var(--gold-bright); border:1px solid var(--gold);" href="https://github.com/acshameless/voice-input/actions/workflows/windows-build.yml" target="_blank" rel="noopener">
+            下载 Windows 版 (.zip)
+          </a>
+        </div>
+        <div class="install-box" style="max-width: 720px; margin: 28px auto 0; text-align: left;">
+          <div class="install-head">
+            <span>macOS 终端一行命令直接安装（自动校验 SHA-256）</span>
+            <button type="button" class="copy-trigger" id="copyCmdBtn">复制命令</button>
+          </div>
+          <pre class="install-code" id="installCode">curl -fsSL https://raw.githubusercontent.com/acshameless/voice-input/main/install.sh | sh</pre>
+        </div>
         <p class="closing-meta">
-          适用于 macOS 14.0+ (Apple Silicon) · <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">中文使用指南</a> · <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 仓库</a>
+          适用于 macOS 14.0+ (Apple Silicon) &amp; Windows 10/11 · <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">中文使用指南</a> · <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 仓库</a>
         </p>
       </div>
     </section>
