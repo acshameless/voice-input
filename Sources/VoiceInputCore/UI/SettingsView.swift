@@ -629,6 +629,22 @@ public struct AtelierSettingsRootView: View {
                         .tint(emerald)
                 }
                 .padding(.top, 4)
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.sendVoiceProfileToLLM },
+                    set: { vm.setSendVoiceProfileToLLM($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Send Local Vocabulary & Accent Context to LLM (隐私开关)")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("Off by default. When enabled, custom vocabulary, locally learned terms, and accent hints are included in requests to your configured LLM endpoint.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardSurface))

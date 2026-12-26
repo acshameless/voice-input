@@ -267,10 +267,15 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         let trimmedInput = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedInput.isEmpty else { return text }
 
-        // 0ms true LRU cache hit keyed by endpoint, model, vocabulary/accent context, and input text
-        let vocabContext = (AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15)).joined(separator: ",")
-        let accentKey = PersonalVoiceProfileStore.shared.accent.rawValue
-        let cacheKey = "\(baseURL)|\(model)|\(accentKey)|\(vocabContext)|\(trimmedInput)"
+        // 0ms true LRU cache hit keyed by endpoint, model, opt-in privacy context, and input text
+        let contextFingerprint: String
+        if AppSettings.shared.sendVoiceProfileToLLM {
+            let vocabContext = (AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15)).joined(separator: ",")
+            contextFingerprint = "\(PersonalVoiceProfileStore.shared.accent.rawValue)|\(vocabContext)"
+        } else {
+            contextFingerprint = "strict-local"
+        }
+        let cacheKey = "\(baseURL)|\(model)|\(contextFingerprint)|\(trimmedInput)"
         if let cached = readCache(for: cacheKey) {
             return cached
         }
@@ -346,13 +351,15 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             throw LLMRefinerError.missingModel
         }
 
-        let customTerms = Array(Set(AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15))).sorted()
         var effectivePrompt = Self.systemPrompt
-        if let accentHint = PersonalVoiceProfileStore.shared.accent.promptHint {
-            effectivePrompt += "\nSpeaker accent/dialect context: " + accentHint
-        }
-        if !customTerms.isEmpty {
-            effectivePrompt += "\nPreferred custom vocabulary / exact spelling: " + customTerms.joined(separator: ", ")
+        if AppSettings.shared.sendVoiceProfileToLLM {
+            let customTerms = Array(Set(AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15))).sorted()
+            if let accentHint = PersonalVoiceProfileStore.shared.accent.promptHint {
+                effectivePrompt += "\nSpeaker accent/dialect context: " + accentHint
+            }
+            if !customTerms.isEmpty {
+                effectivePrompt += "\nPreferred custom vocabulary / exact spelling: " + customTerms.joined(separator: ", ")
+            }
         }
 
         let payload = ChatCompletionRequest(

@@ -928,8 +928,11 @@ final class VoiceInputTests: XCTestCase {
         history.clearAll()
         XCTAssertTrue(history.records.isEmpty)
 
-        // Custom vocabulary parsing
+        // Custom vocabulary parsing & LLM privacy toggle default (false)
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        XCTAssertFalse(settings.sendVoiceProfileToLLM)
+        settings.sendVoiceProfileToLLM = true
+        XCTAssertTrue(AppSettings(defaults: defaults, secretStore: secretStore).sendVoiceProfileToLLM)
         settings.customVocabulary = "VoiceInput, Qwen3-ASR，ModelScope\nCloudflare"
         XCTAssertEqual(settings.customVocabularyTerms, ["VoiceInput", "Qwen3-ASR", "ModelScope", "Cloudflare"])
 

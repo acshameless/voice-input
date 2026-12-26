@@ -28,6 +28,8 @@ public final class AppSettings {
         public static let customVocabulary = "VoiceInput.customVocabulary"
         public static let soundFeedbackEnabled = "VoiceInput.soundFeedbackEnabled"
         public static let autoPressEnter = "VoiceInput.autoPressEnter"
+        public static let sendVoiceProfileToLLM = "VoiceInput.sendVoiceProfileToLLM"
+        public static let didShowAutoEnterOnboarding = "VoiceInput.didShowAutoEnterOnboarding"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -160,6 +162,27 @@ public final class AppSettings {
         set {
             defaults.set(newValue, forKey: Keys.autoPressEnter)
             notifySettingsChanged()
+        }
+    }
+
+    /// Explicit opt-in privacy toggle (default `false`): only when enabled are local custom
+    /// vocabulary, learned terms, and accent hints appended to cloud LLM system prompts.
+    public var sendVoiceProfileToLLM: Bool {
+        get {
+            defaults.bool(forKey: Keys.sendVoiceProfileToLLM)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.sendVoiceProfileToLLM)
+            notifySettingsChanged()
+        }
+    }
+
+    public var didShowAutoEnterOnboarding: Bool {
+        get {
+            defaults.bool(forKey: Keys.didShowAutoEnterOnboarding)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.didShowAutoEnterOnboarding)
         }
     }
 

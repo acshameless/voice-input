@@ -68,6 +68,7 @@ public final class SettingsViewModel: ObservableObject {
 
     // LLM Refinement state
     @Published public var llmEnabled: Bool = false
+    @Published public var sendVoiceProfileToLLM: Bool = false
     @Published public var llmPreset: LLMProviderPreset = .deepSeek
     @Published public var llmBaseURL: String = ""
     @Published public var llmAPIKey: String = ""
@@ -189,6 +190,7 @@ public final class SettingsViewModel: ObservableObject {
 
         // LLM & General
         llmEnabled = settings.llmEnabled
+        sendVoiceProfileToLLM = settings.sendVoiceProfileToLLM
         llmBaseURL = settings.llmBaseURL
         llmPreset = LLMProviderPreset.detect(from: llmBaseURL)
         llmAPIKey = settings.llmAPIKey
@@ -238,6 +240,11 @@ public final class SettingsViewModel: ObservableObject {
         settings.autoPressEnter = enabled
     }
 
+    public func setSendVoiceProfileToLLM(_ enabled: Bool) {
+        sendVoiceProfileToLLM = enabled
+        settings.sendVoiceProfileToLLM = enabled
+    }
+
     public var filteredHistory: [DictationRecord] {
         let q = historySearch.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return historyRecords }
@@ -270,6 +277,7 @@ public final class SettingsViewModel: ObservableObject {
         hotkey = settings.pushToTalkKey
         downloadSource = settings.modelDownloadSource
         llmEnabled = settings.llmEnabled
+        sendVoiceProfileToLLM = settings.sendVoiceProfileToLLM
         runtimeAvailable = LocalASRModelManager.isRuntimeAvailable
         isLocalModelInstalled = modelManager.isInstalled(featuredLocalModel)
         voiceprintFilterEnabled = PersonalVoiceProfileStore.shared.voiceprintFilterEnabled

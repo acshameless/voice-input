@@ -38,6 +38,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         startPermissionsAndMonitor()
         speechService.prewarm(language: settings.language)
 
+        // One-time onboarding reminder so new installs know Auto-Enter is enabled by default
+        if !settings.didShowAutoEnterOnboarding && settings.autoPressEnter {
+            settings.didShowAutoEnterOnboarding = true
+            menuBar.setNotice("已默认开启「松手自动回车」，可在设置 → General 关闭")
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                guard let self = self, case .idle = self.sessionController.state else { return }
+                self.hudPanel.showTemporaryNotice("提示：已开启「松手自动回车」，可在设置 → General 关闭")
+            }
+        }
+
         settingsObserver = NotificationCenter.default.addObserver(
             forName: .voiceInputSettingsDidChange,
             object: settings,

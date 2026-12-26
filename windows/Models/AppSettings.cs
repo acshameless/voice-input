@@ -67,6 +67,7 @@ public sealed class AppSettings
     public string CustomVocabulary { get; set; } = "";
     public bool SoundFeedbackEnabled { get; set; } = true;
     public bool AutoPressEnter { get; set; } = true;
+    public bool SendVoiceProfileToLlm { get; set; } = false;
 
     public List<DictationRecord> History { get; set; } = new();
 

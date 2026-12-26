@@ -30,7 +30,8 @@ public sealed class LLMRefiner
         var trimmed = text.Trim();
         if (string.IsNullOrEmpty(trimmed)) return text;
 
-        var refined = await SendAsync(trimmed, settings.LlmBaseUrl, settings.GetLlmApiKey(), settings.LlmModel, settings.CustomVocabularyTerms, ct);
+        var terms = settings.SendVoiceProfileToLlm ? settings.CustomVocabularyTerms : Array.Empty<string>();
+        var refined = await SendAsync(trimmed, settings.LlmBaseUrl, settings.GetLlmApiKey(), settings.LlmModel, terms, ct);
         return IsConservative(trimmed, refined) ? refined : trimmed;
     }
 
