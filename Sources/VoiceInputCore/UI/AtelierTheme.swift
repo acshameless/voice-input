@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 /// Shared Vienna Secession / Atelier visual tokens aligned 1-to-1 with https://voice.shameless.top.
 public enum AtelierTheme {

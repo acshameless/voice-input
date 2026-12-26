@@ -234,9 +234,14 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         }
         appendField("response_format", "json")
         appendField("temperature", "0.0")
+        appendField("temperature_inc", "0.2")
+        appendField("translate", "false")
         appendField("language", languageCode)
-        if languageCode == "auto" || languageCode == "zh" {
-            appendField("prompt", "以下是中文、English、日本語、한국어语音输入，请使用简体中文并保留标点符号。")
+        // IMPORTANT: Never pass an English-containing prompt during `auto` language detection,
+        // otherwise Whisper's language head biases short Chinese clips toward English!
+        // Only supply a clean Simplified Chinese prompt when Chinese is explicitly selected.
+        if languageCode == "zh" {
+            appendField("prompt", "以下是普通话语音输入，请输出简体中文并保留标点符号。")
         }
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
@@ -293,8 +298,8 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                     "-nt",
                     "-np"
                 ]
-                if languageCode == "auto" || languageCode == "zh" {
-                    args.append(contentsOf: ["--prompt", "以下是中文、English、日本語、한국어语音输入，请使用简体中文并保留标点符号。"])
+                if languageCode == "zh" {
+                    args.append(contentsOf: ["--prompt", "以下是普通话语音输入，请输出简体中文并保留标点符号。"])
                 }
                 proc.arguments = args
                 let stdout = Pipe()

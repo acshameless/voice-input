@@ -250,6 +250,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.refreshPermissionWarnings()
                 self.speechService.prewarm(language: self.settings.language)
             }
+            controller.onSelectHotkey = { [weak self] key in
+                self?.fnMonitor.setHotkey(key)
+            }
+            controller.onOpenPrivacy = { [weak self] anchor, promptAX in
+                self?.openPrivacySettings(anchor: anchor, promptAccessibility: promptAX)
+            }
             settingsWindowController = controller
         }
         settingsWindowController?.showWindowAndFocus(pane: pane)

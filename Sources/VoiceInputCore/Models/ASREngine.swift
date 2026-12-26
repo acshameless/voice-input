@@ -169,35 +169,11 @@ public struct LocalWhisperModel: Identifiable, Equatable, Sendable {
     public static let catalog: [LocalWhisperModel] = [
         LocalWhisperModel(
             id: "large-v3-turbo-q5_0",
-            displayName: "Whisper Large v3 Turbo (Q5) ★ Default",
+            displayName: "Whisper Large v3 Turbo (Q5)",
             filename: "ggml-large-v3-turbo-q5_0.bin",
             sizeDescription: "547 MB",
-            detailDescription: "Benchmark #1 Speed × Accuracy • ZH/EN/JA/KO • Metal Flash-Attn",
+            detailDescription: "On-Device Metal Flash-Attn • ZH / EN / JA / KO / FR",
             expectedMinBytes: 500_000_000
-        ),
-        LocalWhisperModel(
-            id: "large-v3-turbo-q8_0",
-            displayName: "Whisper Large v3 Turbo (Q8)",
-            filename: "ggml-large-v3-turbo-q8_0.bin",
-            sizeDescription: "834 MB",
-            detailDescription: "Highest on-device fidelity • Near-FP16 multilingual accuracy",
-            expectedMinBytes: 750_000_000
-        ),
-        LocalWhisperModel(
-            id: "small",
-            displayName: "Whisper Small",
-            filename: "ggml-small.bin",
-            sizeDescription: "466 MB",
-            detailDescription: "Balanced multilingual • Light memory footprint",
-            expectedMinBytes: 400_000_000
-        ),
-        LocalWhisperModel(
-            id: "base",
-            displayName: "Whisper Base",
-            filename: "ggml-base.bin",
-            sizeDescription: "142 MB",
-            detailDescription: "Ultra-lightweight • Fastest download for quick testing",
-            expectedMinBytes: 100_000_000
         )
     ]
 

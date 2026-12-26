@@ -846,12 +846,9 @@ final class VoiceInputTests: XCTestCase {
     }
 
     func testLocalWhisperCatalogManagerAndTranscriptCleaning() throws {
-        XCTAssertEqual(LocalWhisperModel.catalog.count, 4)
+        XCTAssertEqual(LocalWhisperModel.catalog.count, 1)
         XCTAssertEqual(LocalWhisperModel.catalog.first?.id, "large-v3-turbo-q5_0")
-        XCTAssertEqual(LocalWhisperModel.find(id: "base").filename, "ggml-base.bin")
-        XCTAssertEqual(LocalWhisperModel.find(id: "small").filename, "ggml-small.bin")
         XCTAssertEqual(LocalWhisperModel.find(id: "large-v3-turbo-q5_0").filename, "ggml-large-v3-turbo-q5_0.bin")
-        XCTAssertEqual(LocalWhisperModel.find(id: "large-v3-turbo-q8_0").filename, "ggml-large-v3-turbo-q8_0.bin")
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("voiceinput-models-test-\(UUID().uuidString)", isDirectory: true)
@@ -880,22 +877,20 @@ final class VoiceInputTests: XCTestCase {
 
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
         XCTAssertEqual(settings.localWhisperModelID, "large-v3-turbo-q5_0")
-        settings.localWhisperModelID = "large-v3-turbo-q8_0"
-        XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).localWhisperModelID, "large-v3-turbo-q8_0")
 
         // ModelDownloadSource URLs & persistence
-        let small = LocalWhisperModel.find(id: "small")
+        let turbo = LocalWhisperModel.find(id: "large-v3-turbo-q5_0")
         XCTAssertEqual(
-            small.downloadURL(for: .modelScope).absoluteString,
-            "https://modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/ggml-small.bin"
+            turbo.downloadURL(for: .modelScope).absoluteString,
+            "https://modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/ggml-large-v3-turbo-q5_0.bin"
         )
         XCTAssertEqual(
-            small.downloadURL(for: .hfMirror).absoluteString,
-            "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+            turbo.downloadURL(for: .hfMirror).absoluteString,
+            "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
         )
         XCTAssertEqual(
-            small.downloadURL(for: .huggingFace).absoluteString,
-            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+            turbo.downloadURL(for: .huggingFace).absoluteString,
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin"
         )
         settings.modelDownloadSource = .huggingFace
         XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).modelDownloadSource, .huggingFace)
