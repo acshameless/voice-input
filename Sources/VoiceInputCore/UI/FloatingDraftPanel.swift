@@ -16,7 +16,6 @@ public final class FloatingDraftPanel {
     public func show(text: String, notice: String, autoDismissSeconds: TimeInterval = 2.4) {
         autoDismissTask?.cancel()
         showGeneration &+= 1
-        let capturedGen = showGeneration
 
         viewModel.text = text
         viewModel.notice = notice
