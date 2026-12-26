@@ -61,6 +61,7 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
     private var stoppedBuffers: [UInt64: [Int16]] = [:]
     private var activeSessionID: UInt64 = 0
     private var isRecording = false
+    private var lastLevelDispatchTime: CFAbsoluteTime = 0
 
     public init() {}
 
@@ -129,10 +130,15 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
                 guard let self = self else { return }
 
-                let level = SpeechRecognizerService.normalizedRMSLevel(from: buffer)
-                DispatchQueue.main.async {
-                    guard self.isSessionActive(sessionID) else { return }
-                    onAudioLevel(level)
+                // Throttle main-thread waveform callbacks to ~30 fps (>= 33ms)
+                let now = CFAbsoluteTimeGetCurrent()
+                if now - self.lastLevelDispatchTime >= 0.033 {
+                    self.lastLevelDispatchTime = now
+                    let level = SpeechRecognizerService.normalizedRMSLevel(from: buffer)
+                    DispatchQueue.main.async {
+                        guard self.isSessionActive(sessionID) else { return }
+                        onAudioLevel(level)
+                    }
                 }
 
                 reusableConverted.frameLength = 0
@@ -153,11 +159,13 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
 
                 let count = Int(reusableConverted.frameLength)
                 if count > 0 {
-                    let slice = UnsafeBufferPointer(start: int16Data, count: count)
+                    // Copy synchronously into owned storage BEFORE leaving the tap callback so
+                    // reusing `reusableConverted` on the next CoreAudio buffer can never race.
+                    let ownedChunk = Array(UnsafeBufferPointer(start: int16Data, count: count))
                     self.stateQueue.async {
                         guard self.activeSessionID == sessionID, self.isRecording else { return }
                         if self.pcmSamples.count + count <= Self.maxBufferedSamples {
-                            self.pcmSamples.append(contentsOf: slice)
+                            self.pcmSamples.append(contentsOf: ownedChunk)
                         }
                     }
                 }

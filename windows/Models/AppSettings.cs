@@ -70,6 +70,8 @@ public sealed class AppSettings
 
     public List<DictationRecord> History { get; set; } = new();
 
+    private readonly object _saveLock = new();
+
     public event Action? SettingsChanged;
 
     public string GetAsrApiKey() => UnprotectSecret(EncryptedAsrApiKey);
@@ -88,17 +90,31 @@ public sealed class AppSettings
     {
         var trimmed = text.Trim();
         if (string.IsNullOrEmpty(trimmed)) return;
-        History.Insert(0, new DictationRecord(Guid.NewGuid(), DateTime.Now, trimmed, engineLabel, langLabel, latencyMs));
-        if (History.Count > 50) History = History.Take(50).ToList();
-        Save();
+        lock (_saveLock)
+        {
+            History.Insert(0, new DictationRecord(Guid.NewGuid(), DateTime.Now, trimmed, engineLabel, langLabel, latencyMs));
+            if (History.Count > 50) History = History.Take(50).ToList();
+            SaveLocked();
+        }
+        SettingsChanged?.Invoke();
     }
 
     public void Save()
     {
+        lock (_saveLock)
+        {
+            SaveLocked();
+        }
+        SettingsChanged?.Invoke();
+    }
+
+    private void SaveLocked()
+    {
         Directory.CreateDirectory(AppDataDir);
         var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-        File.WriteAllText(SettingsPath, json, Encoding.UTF8);
-        SettingsChanged?.Invoke();
+        var tempPath = SettingsPath + ".tmp";
+        File.WriteAllText(tempPath, json, Encoding.UTF8);
+        File.Move(tempPath, SettingsPath, overwrite: true);
     }
 
     private static AppSettings Load()

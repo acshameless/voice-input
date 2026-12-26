@@ -20,7 +20,8 @@ public final class CompositeSpeechRecognizer: SpeechRecognizing {
     private let whisperASR: WhisperTranscriptionService
 
     private let lock = NSLock()
-    private var activeEngineBySession: [UInt64: ASREngine] = [:]
+    private var nextGlobalSessionID: UInt64 = 0
+    private var activeSessions: [UInt64: (engine: ASREngine, nativeID: UInt64)] = [:]
 
     public init(
         settings: AppSettings = .shared,
@@ -64,87 +65,94 @@ public final class CompositeSpeechRecognizer: SpeechRecognizing {
         }
     }
 
+    private func globalSessionID(for engine: ASREngine, nativeID: UInt64) -> UInt64? {
+        lock.lock()
+        defer { lock.unlock() }
+        return activeSessions.first(where: { $0.value.engine == engine && $0.value.nativeID == nativeID })?.key
+    }
+
     private func bindInnerCallbacks() {
-        let forwardPartial: (UInt64, String) -> Void = { [weak self] id, text in
-            self?.onPartialResult?(id, text)
-        }
-        let forwardLevel: (UInt64, Double) -> Void = { [weak self] id, level in
-            self?.onAudioLevel?(id, level)
-        }
-        let forwardError: (UInt64, Error) -> Void = { [weak self] id, error in
-            self?.onError?(id, error)
+        func bind(_ service: SpeechRecognizing, engine: ASREngine) {
+            service.onPartialResult = { [weak self] nativeID, text in
+                guard let self = self, let gid = self.globalSessionID(for: engine, nativeID: nativeID) else { return }
+                self.onPartialResult?(gid, text)
+            }
+            service.onAudioLevel = { [weak self] nativeID, level in
+                guard let self = self, let gid = self.globalSessionID(for: engine, nativeID: nativeID) else { return }
+                self.onAudioLevel?(gid, level)
+            }
+            service.onError = { [weak self] nativeID, error in
+                guard let self = self, let gid = self.globalSessionID(for: engine, nativeID: nativeID) else { return }
+                self.onError?(gid, error)
+            }
         }
 
-        appleSpeech.onPartialResult = forwardPartial
-        appleSpeech.onAudioLevel = forwardLevel
-        appleSpeech.onError = forwardError
-
-        localWhisper.onPartialResult = forwardPartial
-        localWhisper.onAudioLevel = forwardLevel
-        localWhisper.onError = forwardError
-
-        whisperASR.onPartialResult = forwardPartial
-        whisperASR.onAudioLevel = forwardLevel
-        whisperASR.onError = forwardError
+        bind(appleSpeech, engine: .appleSpeech)
+        bind(localWhisper, engine: .localWhisper)
+        bind(whisperASR, engine: .whisperAPI)
     }
 
     public func startRecording(language: RecognitionLanguage) throws -> UInt64 {
         let engine = resolvedEngine()
-        let sessionID: UInt64
+        let nativeID: UInt64
         switch engine {
         case .appleSpeech:
-            sessionID = try appleSpeech.startRecording(language: language)
+            nativeID = try appleSpeech.startRecording(language: language)
         case .localWhisper:
-            sessionID = try localWhisper.startRecording(language: language)
+            nativeID = try localWhisper.startRecording(language: language)
         case .whisperAPI:
-            sessionID = try whisperASR.startRecording(language: language)
+            nativeID = try whisperASR.startRecording(language: language)
         }
 
         lock.lock()
-        activeEngineBySession[sessionID] = engine
+        nextGlobalSessionID &+= 1
+        if nextGlobalSessionID == 0 { nextGlobalSessionID = 1 }
+        let globalID = nextGlobalSessionID
+        activeSessions[globalID] = (engine, nativeID)
         lock.unlock()
-        return sessionID
+        return globalID
     }
 
     public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
-        let engine: ASREngine = {
+        let entry: (engine: ASREngine, nativeID: UInt64)? = {
             lock.lock()
             defer { lock.unlock() }
-            return activeEngineBySession.removeValue(forKey: sessionID) ?? .appleSpeech
+            return activeSessions.removeValue(forKey: sessionID)
         }()
+        guard let entry = entry else {
+            return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
+        }
 
-        switch engine {
+        switch entry.engine {
         case .appleSpeech:
-            return await appleSpeech.stopRecording(sessionID: sessionID)
+            return await appleSpeech.stopRecording(sessionID: entry.nativeID)
         case .localWhisper:
-            return await localWhisper.stopRecording(sessionID: sessionID)
+            return await localWhisper.stopRecording(sessionID: entry.nativeID)
         case .whisperAPI:
-            return await whisperASR.stopRecording(sessionID: sessionID)
+            return await whisperASR.stopRecording(sessionID: entry.nativeID)
         }
     }
 
     public func cancelRecording(sessionID: UInt64?) {
         if let sessionID = sessionID {
-            let engine: ASREngine? = {
+            let entry: (engine: ASREngine, nativeID: UInt64)? = {
                 lock.lock()
                 defer { lock.unlock() }
-                return activeEngineBySession.removeValue(forKey: sessionID)
+                return activeSessions.removeValue(forKey: sessionID)
             }()
-            switch engine {
-            case .appleSpeech:
-                appleSpeech.cancelRecording(sessionID: sessionID)
-            case .localWhisper:
-                localWhisper.cancelRecording(sessionID: sessionID)
-            case .whisperAPI:
-                whisperASR.cancelRecording(sessionID: sessionID)
-            case nil:
-                appleSpeech.cancelRecording(sessionID: sessionID)
-                localWhisper.cancelRecording(sessionID: sessionID)
-                whisperASR.cancelRecording(sessionID: sessionID)
+            if let entry = entry {
+                switch entry.engine {
+                case .appleSpeech:
+                    appleSpeech.cancelRecording(sessionID: entry.nativeID)
+                case .localWhisper:
+                    localWhisper.cancelRecording(sessionID: entry.nativeID)
+                case .whisperAPI:
+                    whisperASR.cancelRecording(sessionID: entry.nativeID)
+                }
             }
         } else {
             lock.lock()
-            activeEngineBySession.removeAll()
+            activeSessions.removeAll()
             lock.unlock()
             appleSpeech.cancelRecording(sessionID: nil)
             localWhisper.cancelRecording(sessionID: nil)

@@ -33,8 +33,28 @@ public enum WhisperASRError: LocalizedError, Equatable {
     }
 }
 
-/// Multilingual Cloud ASR service using OpenAI-compatible `/audio/transcriptions` (Groq Whisper,
-/// OpenAI gpt-4o-transcribe/whisper-1, SiliconFlow SenseVoiceSmall, or local whisper HTTP server).
+/// Blocks cross-origin or HTTPS-downgrade redirects on Cloud ASR uploads.
+private final class StrictASRRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        guard let originalURL = task.originalRequest?.url,
+              let targetURL = request.url,
+              LLMRefiner.isRedirectAllowed(from: originalURL, to: targetURL) else {
+            completionHandler(nil)
+            return
+        }
+        completionHandler(request)
+    }
+}
+
+/// Multilingual Cloud ASR service supporting both OpenAI-compatible `/audio/transcriptions`
+/// (Groq Whisper, OpenAI gpt-4o-transcribe/whisper-1, SiliconFlow SenseVoiceSmall, local HTTP)
+/// and Alibaba DashScope `qwen3-asr` (`/chat/completions` with `input_audio` Base64).
 /// Uses `FastPCMAudioRecorder` for instant key-down capture with zero MainActor blocking.
 public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Sendable {
     public var onPartialResult: ((UInt64, String) -> Void)?
@@ -43,6 +63,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
     private let settings: AppSettings
     private let session: URLSession
+    private let redirectDelegate: StrictASRRedirectDelegate
     private let recorder: FastPCMAudioRecorder
     private let stateQueue = DispatchQueue(label: "com.voiceinput.whisper.state")
     private var currentSessionID: UInt64 = 0
@@ -55,6 +76,8 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
     ) {
         self.settings = settings
         self.recorder = recorder
+        let delegate = StrictASRRedirectDelegate()
+        self.redirectDelegate = delegate
         if let session = session {
             self.session = session
         } else {
@@ -64,7 +87,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
             config.waitsForConnectivity = false
             config.timeoutIntervalForRequest = 20
             config.timeoutIntervalForResource = 30
-            self.session = URLSession(configuration: config)
+            self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         }
     }
 
@@ -206,13 +229,24 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         configuration: ASRConfiguration,
         languageCode: String? = nil
     ) async throws -> String {
-        let url = try Self.validatedTranscriptionURL(baseURL: configuration.baseURL)
         let apiKey = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = configuration.model.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !apiKey.isEmpty else { throw WhisperASRError.missingAPIKey }
         guard !model.isEmpty else { throw WhisperASRError.missingModel }
 
+        // Alibaba DashScope Qwen3-ASR uses OpenAI-compatible `/chat/completions` with `input_audio`
+        if ASRProviderPreset.detect(from: configuration.baseURL) == .dashScope &&
+            model.lowercased().hasPrefix("qwen") {
+            return try await transcribeViaDashScopeChatAudio(
+                wavData: wavData,
+                baseURL: configuration.baseURL,
+                apiKey: apiKey,
+                model: model
+            )
+        }
+
+        let url = try Self.validatedTranscriptionURL(baseURL: configuration.baseURL)
         let boundary = "VoiceInput-\(UUID().uuidString)"
         let body = Self.buildMultipartBody(
             wavData: wavData,
@@ -227,7 +261,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
         request.httpBody = body
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await session.data(for: request, delegate: redirectDelegate)
         guard let http = response as? HTTPURLResponse else {
             throw WhisperASRError.emptyResponse
         }
@@ -238,6 +272,63 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
         let decoded = try JSONDecoder().decode(TranscriptionResponse.self, from: data)
         let text = decoded.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else {
+            throw WhisperASRError.emptyResponse
+        }
+        return text
+    }
+
+    private func transcribeViaDashScopeChatAudio(
+        wavData: Data,
+        baseURL: String,
+        apiKey: String,
+        model: String
+    ) async throws -> String {
+        let url: URL
+        do {
+            url = try LLMRefiner.validatedEndpointURL(baseURL: baseURL)
+        } catch LLMRefinerError.insecureBaseURL {
+            throw WhisperASRError.insecureBaseURL
+        } catch {
+            throw WhisperASRError.invalidBaseURL
+        }
+
+        let audioDataURI = "data:audio/wav;base64," + wavData.base64EncodedString()
+        let payload: [String: Any] = [
+            "model": model,
+            "messages": [
+                [
+                    "role": "user",
+                    "content": [
+                        [
+                            "type": "input_audio",
+                            "input_audio": [
+                                "data": audioDataURI,
+                                "format": "wav"
+                            ]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+
+        let (data, response) = try await session.data(for: request, delegate: redirectDelegate)
+        guard let http = response as? HTTPURLResponse else {
+            throw WhisperASRError.emptyResponse
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let msg = String(data: data, encoding: .utf8) ?? "Unknown error"
+            throw WhisperASRError.httpError(statusCode: http.statusCode, message: msg)
+        }
+
+        let decoded = try JSONDecoder().decode(DashScopeChatAudioResponse.self, from: data)
+        let text = decoded.choices.first?.message.content?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !text.isEmpty else {
             throw WhisperASRError.emptyResponse
         }
@@ -272,4 +363,14 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
 private struct TranscriptionResponse: Decodable {
     let text: String
+}
+
+private struct DashScopeChatAudioResponse: Decodable {
+    struct Choice: Decodable {
+        struct Message: Decodable {
+            let content: String?
+        }
+        let message: Message
+    }
+    let choices: [Choice]
 }

@@ -267,8 +267,10 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         let trimmedInput = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedInput.isEmpty else { return text }
 
-        // 0ms LRU cache hit for repeated short phrases / commands on the same model & endpoint
-        let cacheKey = "\(baseURL)|\(model)|\(trimmedInput)"
+        // 0ms true LRU cache hit keyed by endpoint, model, vocabulary/accent context, and input text
+        let vocabContext = (AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15)).joined(separator: ",")
+        let accentKey = PersonalVoiceProfileStore.shared.accent.rawValue
+        let cacheKey = "\(baseURL)|\(model)|\(accentKey)|\(vocabContext)|\(trimmedInput)"
         if let cached = readCache(for: cacheKey) {
             return cached
         }
@@ -291,18 +293,24 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
     private func readCache(for key: String) -> String? {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        return refineCache[key]
+        guard let value = refineCache[key] else { return nil }
+        if let idx = refineCacheOrder.firstIndex(of: key) {
+            refineCacheOrder.remove(at: idx)
+            refineCacheOrder.append(key)
+        }
+        return value
     }
 
     private func writeCache(_ value: String, for key: String) {
         cacheLock.lock()
         defer { cacheLock.unlock() }
-        if refineCache[key] == nil {
-            refineCacheOrder.append(key)
-            if refineCacheOrder.count > Self.maxCacheEntries {
-                let oldest = refineCacheOrder.removeFirst()
-                refineCache.removeValue(forKey: oldest)
-            }
+        if let idx = refineCacheOrder.firstIndex(of: key) {
+            refineCacheOrder.remove(at: idx)
+        }
+        refineCacheOrder.append(key)
+        if refineCacheOrder.count > Self.maxCacheEntries {
+            let oldest = refineCacheOrder.removeFirst()
+            refineCache.removeValue(forKey: oldest)
         }
         refineCache[key] = value
     }

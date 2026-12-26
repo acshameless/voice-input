@@ -67,31 +67,31 @@ public sealed class TextInjector
         await Task.Delay(25);
         if (GetForegroundWindow() != expectedTargetWindow) return false;
 
-        SendCtrlV();
+        if (!SendCtrlV()) return false;
 
         if (pressEnterAfterPaste)
         {
             await Task.Delay(95);
             if (GetForegroundWindow() == expectedTargetWindow)
             {
-                SendEnter();
+                _ = SendEnter();
             }
         }
 
         return true;
     }
 
-    private static void SendEnter()
+    private static bool SendEnter()
     {
         var inputs = new INPUT[]
         {
             MakeKey(VK_RETURN, 0),
             MakeKey(VK_RETURN, KEYEVENTF_KEYUP)
         };
-        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
     }
 
-    private static void SendCtrlV()
+    private static bool SendCtrlV()
     {
         var inputs = new INPUT[]
         {
@@ -100,7 +100,7 @@ public sealed class TextInjector
             MakeKey(VK_V, KEYEVENTF_KEYUP),
             MakeKey(VK_CONTROL, KEYEVENTF_KEYUP)
         };
-        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        return SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
     }
 
     private static INPUT MakeKey(ushort vk, uint flags) => new()

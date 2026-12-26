@@ -10,6 +10,7 @@ namespace VoiceInput.Services;
 public sealed class AudioCaptureService : IDisposable
 {
     public const int TargetSampleRate = 16_000;
+    public const int MaxBufferedSamples = TargetSampleRate * 120; // 120s hard cap
 
     public event Action<double>? OnAudioLevel;
 
@@ -35,17 +36,20 @@ public sealed class AudioCaptureService : IDisposable
         }
     }
 
-    public short[] StopAndTrim()
+    /// Atomically snapshots and stops the current recording session synchronously on the caller's thread
+    /// so an immediate subsequent hotkey press never clobbers or steals samples from this session.
+    public short[] StopAndCaptureRaw()
     {
-        short[] raw;
         lock (_lock)
         {
-            raw = _samples.ToArray();
+            var raw = _samples.ToArray();
             StopLocked();
             _samples.Clear();
+            return raw;
         }
-        return TrimSilence(raw);
     }
+
+    public short[] StopAndTrim() => TrimSilence(StopAndCaptureRaw());
 
     public void Cancel()
     {
@@ -80,7 +84,10 @@ public sealed class AudioCaptureService : IDisposable
             for (int i = 0; i < e.BytesRecorded; i += 2)
             {
                 short sample = BitConverter.ToInt16(e.Buffer, i);
-                _samples.Add(sample);
+                if (_samples.Count < MaxBufferedSamples)
+                {
+                    _samples.Add(sample);
+                }
                 double norm = sample / 32768.0;
                 sumSq += norm * norm;
             }

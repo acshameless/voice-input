@@ -21,7 +21,8 @@ public sealed class LLMRefiner
     private readonly HttpClient _http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        AutomaticDecompression = DecompressionMethods.All
+        AutomaticDecompression = DecompressionMethods.All,
+        AllowAutoRedirect = false
     }) { Timeout = TimeSpan.FromSeconds(15) };
 
     public async Task<string> RefineAsync(string text, AppSettings settings, CancellationToken ct = default)
@@ -70,15 +71,30 @@ public sealed class LLMRefiner
 
         using var doc = JsonDocument.Parse(body);
         var choice = doc.RootElement.GetProperty("choices")[0];
-        if (choice.TryGetProperty("finish_reason", out var fr) && fr.GetString() == "length")
-            throw new InvalidOperationException("LLM response was truncated.");
+        if (choice.TryGetProperty("finish_reason", out var fr))
+        {
+            var reason = fr.GetString()?.ToLowerInvariant();
+            if (reason == "length" || reason == "content_filter")
+                throw new InvalidOperationException($"LLM response was incomplete ({reason}).");
+        }
 
         return choice.GetProperty("message").GetProperty("content").GetString()?.Trim() ?? userText;
     }
 
+    private static readonly string[] ForbiddenPrefixes =
+    {
+        "here is the corrected", "corrected text:", "sure,",
+        "修正后的文本", "修改后的文本", "以下是修正"
+    };
+
     private static bool IsConservative(string original, string refined)
     {
         if (string.IsNullOrWhiteSpace(refined) || refined.Contains("```")) return false;
+        var lower = refined.ToLowerInvariant();
+        foreach (var prefix in ForbiddenPrefixes)
+        {
+            if (lower.StartsWith(prefix, StringComparison.Ordinal)) return false;
+        }
         if (original.Length >= 10)
         {
             double ratio = (double)refined.Length / original.Length;

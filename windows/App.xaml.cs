@@ -114,11 +114,13 @@ public partial class App : System.Windows.Application
         if (!_isRecording) return;
         _isRecording = false;
         var targetHwnd = _boundWindow;
+        // Atomically detach audio samples synchronously BEFORE Task.Run so rapid re-presses never race
+        var rawSamples = _audio.StopAndCaptureRaw();
         var sw = Stopwatch.StartNew();
 
         _ = Task.Run(async () =>
         {
-            var trimmedSamples = _audio.StopAndTrim();
+            var trimmedSamples = AudioCaptureService.TrimSilence(rawSamples);
             if (trimmedSamples.Length < AudioCaptureService.TargetSampleRate / 8)
             {
                 _hud.HideHud();

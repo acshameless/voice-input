@@ -314,6 +314,21 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             throw LocalWhisperError.runtimeNotInstalled
         }
 
+        // Wait briefly for a freshly started whisper-server to finish loading its weights
+        // so we don't spawn a redundant second 547 MB whisper-cli process during cold warmup.
+        if let healthURL = URL(string: "http://127.0.0.1:\(port)/health") {
+            for _ in 0..<8 {
+                var probe = URLRequest(url: healthURL)
+                probe.timeoutInterval = 0.25
+                if let (_, resp) = try? await session.data(for: probe),
+                   let http = resp as? HTTPURLResponse,
+                   (200...299).contains(http.statusCode) {
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 120_000_000)
+            }
+        }
+
         var form = MultipartFormData()
         form.addField(name: "response_format", value: "json")
         form.addField(name: "temperature", value: "0.0")
@@ -395,8 +410,23 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
 
                 do {
                     try proc.run()
+                    // Drain stdout and stderr concurrently BEFORE waitUntilExit() to prevent OS pipe deadlock
+                    var outData = Data()
+                    var errData = Data()
+                    let ioGroup = DispatchGroup()
+                    ioGroup.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        outData = stdout.fileHandleForReading.readDataToEndOfFile()
+                        ioGroup.leave()
+                    }
+                    ioGroup.enter()
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        errData = stderr.fileHandleForReading.readDataToEndOfFile()
+                        ioGroup.leave()
+                    }
+                    ioGroup.wait()
                     proc.waitUntilExit()
-                    let outData = stdout.fileHandleForReading.readDataToEndOfFile()
+
                     let raw = String(data: outData, encoding: .utf8) ?? ""
                     let cleaned = Self.cleanTranscript(raw)
                     if proc.terminationStatus == 0 && !cleaned.isEmpty {
@@ -404,7 +434,6 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                     } else if cleaned.isEmpty && proc.terminationStatus == 0 {
                         continuation.resume(throwing: LocalWhisperError.emptyResponse)
                     } else {
-                        let errData = stderr.fileHandleForReading.readDataToEndOfFile()
                         let errText = String(data: errData, encoding: .utf8) ?? "Exit \(proc.terminationStatus)"
                         continuation.resume(throwing: LocalWhisperError.transcriptionFailed(String(errText.suffix(160))))
                     }

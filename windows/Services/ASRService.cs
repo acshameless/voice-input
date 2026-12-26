@@ -20,7 +20,8 @@ public sealed class ASRService : IDisposable
     private readonly HttpClient _http = new(new SocketsHttpHandler
     {
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
-        AutomaticDecompression = DecompressionMethods.All
+        AutomaticDecompression = DecompressionMethods.All,
+        AllowAutoRedirect = false
     }) { Timeout = TimeSpan.FromSeconds(25) };
     private readonly object _serverLock = new();
     private Process? _serverProcess;
@@ -178,9 +179,50 @@ public sealed class ASRService : IDisposable
         string languageCode,
         CancellationToken ct)
     {
-        var endpoint = ValidateEndpoint(baseUrl, "/audio/transcriptions");
         if (string.IsNullOrWhiteSpace(apiKey)) throw new InvalidOperationException("ASR API Key is empty.");
         if (string.IsNullOrWhiteSpace(model)) throw new InvalidOperationException("ASR Model is empty.");
+
+        // Alibaba DashScope Qwen3-ASR uses OpenAI-compatible /chat/completions with input_audio Base64
+        if (baseUrl.Contains("dashscope.aliyuncs.com", StringComparison.OrdinalIgnoreCase) &&
+            model.Trim().StartsWith("qwen", StringComparison.OrdinalIgnoreCase))
+        {
+            var chatEndpoint = ValidateEndpoint(baseUrl, "/chat/completions");
+            var audioDataUri = "data:audio/wav;base64," + Convert.ToBase64String(wavData);
+            var payload = new
+            {
+                model = model.Trim(),
+                messages = new[]
+                {
+                    new
+                    {
+                        role = "user",
+                        content = new object[]
+                        {
+                            new
+                            {
+                                type = "input_audio",
+                                input_audio = new { data = audioDataUri, format = "wav" }
+                            }
+                        }
+                    }
+                }
+            };
+            using var chatReq = new HttpRequestMessage(HttpMethod.Post, chatEndpoint)
+            {
+                Content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json")
+            };
+            chatReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
+            using var chatResp = await _http.SendAsync(chatReq, ct);
+            var chatBody = await chatResp.Content.ReadAsStringAsync(ct);
+            if (!chatResp.IsSuccessStatusCode)
+                throw new InvalidOperationException($"ASR HTTP {(int)chatResp.StatusCode}: {chatBody[..Math.Min(chatBody.Length, 160)]}");
+            using var chatDoc = JsonDocument.Parse(chatBody);
+            var chatText = chatDoc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString()?.Trim() ?? "";
+            if (string.IsNullOrEmpty(chatText)) throw new InvalidOperationException("ASR returned empty transcript.");
+            return chatText;
+        }
+
+        var endpoint = ValidateEndpoint(baseUrl, "/audio/transcriptions");
 
         using var form = new MultipartFormDataContent();
         form.Add(new StringContent(model.Trim()), "model");
@@ -262,13 +304,16 @@ public sealed class ASRService : IDisposable
             }
 
             using var proc = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start whisper-cli.exe.");
-            var output = await proc.StandardOutput.ReadToEndAsync(ct);
+            // Drain stdout and stderr concurrently BEFORE WaitForExitAsync to prevent OS pipe deadlock
+            var outTask = proc.StandardOutput.ReadToEndAsync(ct);
+            var errTask = proc.StandardError.ReadToEndAsync(ct);
+            await Task.WhenAll(outTask, errTask);
             await proc.WaitForExitAsync(ct);
 
-            var cleaned = output.Replace("[BLANK_AUDIO]", "").Replace("(blank audio)", "").Trim();
+            var cleaned = outTask.Result.Replace("[BLANK_AUDIO]", "").Replace("(blank audio)", "").Trim();
             if (proc.ExitCode != 0)
             {
-                var err = await proc.StandardError.ReadToEndAsync(ct);
+                var err = errTask.Result;
                 throw new InvalidOperationException($"Local Whisper failed: {err[..Math.Min(err.Length, 160)]}");
             }
             return cleaned;

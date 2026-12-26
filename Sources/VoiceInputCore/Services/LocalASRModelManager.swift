@@ -174,11 +174,12 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
 
             do {
                 try process.run()
+                // Drain combined pipe BEFORE waitUntilExit() to prevent OS pipe buffer deadlock
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 if process.terminationStatus == 0 && Self.isRuntimeAvailable {
                     completion(.success(()))
                 } else {
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
                     let output = String(data: data, encoding: .utf8) ?? "brew install whisper-cpp failed"
                     let tail = String(output.suffix(200))
                     completion(.failure(NSError(

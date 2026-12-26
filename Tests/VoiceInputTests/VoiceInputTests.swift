@@ -836,7 +836,6 @@ final class VoiceInputTests: XCTestCase {
 
         let wav = WhisperTranscriptionService.encodeWAV(samples: [0, 500, -500], sampleRate: 16_000)
         let asrConfig = ASRConfiguration(
-            engine: .whisperAPI,
             baseURL: "https://api.groq.com/openai/v1",
             apiKey: "gsk-test",
             model: "whisper-large-v3-turbo"
@@ -1082,5 +1081,37 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(LocalWhisperService.cleanTranscript("Thanks for watching!"), "")
         XCTAssertEqual(LocalWhisperService.cleanTranscript("ご視聴ありがとうございました。"), "")
         XCTAssertEqual(LocalWhisperService.cleanTranscript("[MUSIC] 你好"), "你好")
+    }
+
+    func testDashScopeQwen3ASRUsesChatCompletionsInputAudioContract() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        let service = WhisperTranscriptionService(settings: settings, session: session)
+
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.absoluteString, "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer sk-dash")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
+
+            let bodyStr = String(data: request.httpBody ?? Data(), encoding: .utf8) ?? ""
+            XCTAssertTrue(bodyStr.contains("\"input_audio\""))
+            XCTAssertTrue(bodyStr.contains("data:audio/wav;base64,"))
+
+            let responseJSON = #"{"choices":[{"message":{"content":"千问三语识别测试成功"}}]}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(responseJSON.utf8))
+        }
+
+        let wav = WhisperTranscriptionService.encodeWAV(samples: [0, 500, -500], sampleRate: 16_000)
+        let dashConfig = ASRConfiguration(
+            baseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            apiKey: "sk-dash",
+            model: "qwen3-asr-flash"
+        )
+        let text = try await service.transcribeWAV(wavData: wav, configuration: dashConfig)
+        XCTAssertEqual(text, "千问三语识别测试成功")
     }
 }
