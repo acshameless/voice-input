@@ -158,9 +158,9 @@
 
     .hero h1 {
       font-family: var(--font-display);
-      font-size: clamp(3.1rem, 7vw, 5.75rem);
+      font-size: clamp(2.25rem, 6.8vw, 5.5rem);
       font-weight: 600;
-      line-height: 1.04;
+      line-height: 1.08;
       letter-spacing: -0.02em;
       text-wrap: balance;
       color: var(--ivory);
@@ -257,6 +257,7 @@
     .hold-key {
       display: inline-flex;
       align-items: center;
+      justify-content: center;
       gap: 9px;
       height: 42px;
       padding: 0 20px;
@@ -270,6 +271,8 @@
       cursor: pointer;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-touch-callout: none;
+      touch-action: none;
       transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out);
     }
 
@@ -693,26 +696,150 @@
 
     @media (max-width: 640px) {
       .container {
-        padding: 0 20px;
+        padding: 0 18px;
+      }
+      .site-header {
+        height: 60px;
+      }
+      .header-inner {
+        gap: 10px;
+      }
+      .brand {
+        font-size: 1.05rem;
+        gap: 8px;
+        white-space: nowrap;
+      }
+      .brand-mark {
+        width: 24px;
+        height: 24px;
       }
       .nav-links {
-        gap: 16px;
+        gap: 12px;
+      }
+      .nav-links a {
+        font-size: 0.8125rem;
+        white-space: nowrap;
       }
       .hero {
-        padding: 98px 0 64px;
+        padding: 86px 0 54px;
+      }
+      .hero-copy {
+        font-size: 0.95rem;
+        line-height: 1.65;
+        margin-bottom: 24px;
+      }
+      .btn-gold {
+        width: 100%;
+        max-width: 340px;
+        height: 46px;
+        font-size: 0.95rem;
       }
       .hero-frame {
-        padding: 8px;
+        margin-top: 30px;
+        padding: 6px;
       }
-      .hero-stage-bar {
-        padding: 14px 16px;
+      .hero-artwork-wrap {
+        aspect-ratio: 4 / 3;
+      }
+      .hud-capsule {
+        height: 42px;
+        bottom: 12px;
+        padding: 0 14px 0 12px;
+        gap: 8px;
+        border-radius: 21px;
+        max-width: calc(100% - 20px);
+      }
+      .hud-waveform {
+        width: 34px;
+        height: 24px;
       }
       .hud-text {
-        min-width: 96px;
-        max-width: 170px;
+        font-size: 0.85rem;
+        min-width: 72px;
+        max-width: 185px;
+      }
+      .hero-stage-bar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 12px;
+        padding: 14px;
+      }
+      .stage-preview-text {
+        flex: none;
+        font-size: 0.92rem;
+        min-height: 0;
+      }
+      .stage-actions {
+        width: 100%;
+        justify-content: space-between;
+        gap: 10px;
+      }
+      .hold-key {
+        flex: 1 1 auto;
+        height: 44px;
       }
       .salon {
-        padding: 68px 0;
+        padding: 56px 0;
+      }
+      .salon-head {
+        margin-bottom: 28px;
+      }
+      .salon-head p {
+        font-size: 0.95rem;
+      }
+      .segmented {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        width: 100%;
+      }
+      .segmented label {
+        text-align: center;
+        padding: 10px 6px;
+        font-size: 0.8125rem;
+      }
+      .folio-item,
+      .pipe-step {
+        padding: 18px 16px;
+      }
+      .clean-list li {
+        font-size: 0.95rem;
+      }
+      .install-head {
+        padding: 10px 14px;
+        gap: 10px;
+        font-size: 0.78rem;
+      }
+      .copy-trigger {
+        flex-shrink: 0;
+        padding: 6px 10px;
+        border: 1px solid rgba(223, 186, 114, 0.35);
+        border-radius: 6px;
+      }
+      .install-code {
+        padding: 14px;
+        font-size: 0.78rem;
+        line-height: 1.55;
+      }
+      .closing-band {
+        padding: 64px 0;
+      }
+      .closing-band p {
+        font-size: 0.95rem;
+      }
+      .site-footer {
+        padding: 24px 0 calc(24px + env(safe-area-inset-bottom, 0px));
+      }
+      .footer-inner {
+        justify-content: center;
+        text-align: center;
+        gap: 12px;
+      }
+    }
+
+    @media (max-width: 400px) {
+      .nav-links li:nth-child(1),
+      .nav-links li:nth-child(3) {
+        display: none;
       }
     }
 
