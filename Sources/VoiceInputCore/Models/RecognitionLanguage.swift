@@ -2,11 +2,11 @@ import Foundation
 
 public enum RecognitionLanguage: String, CaseIterable, Codable, Sendable {
     case auto = "auto"
-    case simplifiedChinese = "zh-CN"
-    case traditionalChinese = "zh-TW"
+    case chinese = "zh-CN"
     case english = "en-US"
     case japanese = "ja-JP"
     case korean = "ko-KR"
+    case french = "fr-FR"
 
     public static let defaultLanguage: RecognitionLanguage = .auto
 
@@ -25,10 +25,11 @@ public enum RecognitionLanguage: String, CaseIterable, Codable, Sendable {
     public var whisperLanguageCode: String? {
         switch self {
         case .auto: return nil
-        case .simplifiedChinese, .traditionalChinese: return "zh"
+        case .chinese: return "zh"
         case .english: return "en"
         case .japanese: return "ja"
         case .korean: return "ko"
+        case .french: return "fr"
         }
     }
 
@@ -36,39 +37,37 @@ public enum RecognitionLanguage: String, CaseIterable, Codable, Sendable {
         switch self {
         case .auto:
             return "Auto-Detect (Multilingual)"
-        case .simplifiedChinese:
-            return "简体中文 (Simplified Chinese)"
-        case .traditionalChinese:
-            return "繁體中文 (Traditional Chinese)"
+        case .chinese:
+            return "中文 (Chinese)"
         case .english:
             return "English"
         case .japanese:
             return "日本語 (Japanese)"
         case .korean:
             return "한국어 (Korean)"
+        case .french:
+            return "Français (French)"
         }
     }
 
     public var shortLabel: String {
         switch self {
         case .auto: return "Auto"
-        case .simplifiedChinese: return "中文 (简)"
-        case .traditionalChinese: return "中文 (繁)"
+        case .chinese: return "中文"
         case .english: return "EN"
         case .japanese: return "日本語"
         case .korean: return "한국어"
+        case .french: return "FR"
         }
     }
 
     private static func preferredAppleLocale() -> Locale {
         for preferred in Locale.preferredLanguages {
             let lower = preferred.lowercased()
-            if lower.hasPrefix("zh-hant") || lower.hasPrefix("zh-tw") || lower.hasPrefix("zh-hk") {
-                return Locale(identifier: "zh-TW")
-            }
             if lower.hasPrefix("zh") { return Locale(identifier: "zh-CN") }
             if lower.hasPrefix("ja") { return Locale(identifier: "ja-JP") }
             if lower.hasPrefix("ko") { return Locale(identifier: "ko-KR") }
+            if lower.hasPrefix("fr") { return Locale(identifier: "fr-FR") }
             if lower.hasPrefix("en") { return Locale(identifier: "en-US") }
         }
         return Locale(identifier: "zh-CN")

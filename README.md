@@ -9,12 +9,13 @@ Hold **`Fn`** (or your chosen Push-to-Talk key such as **`Right ⌥`** / **`Righ
 ## Features
 
 - **Push-to-Talk with `Fn` Key**: Global `CGEvent` tap monitors `Fn` press/release and suppresses the `Fn` event so macOS won't open the Emoji & Symbols picker. Holding `Fn` with any other key or modifier (including `Fn+Delete`, `Fn+Arrow`, `Fn+Shift`, `Fn+CapsLock`) cancels recording cleanly without injecting text. Synthetic keyboard events (including our own `Cmd+V`) are ignored so they never trigger false cancellation.
-- **Streaming Apple Speech Recognition**: Defaults to Simplified Chinese (`zh-CN`) out of the box, with menu-bar language switching for:
-  - Simplified Chinese (`zh-CN`)
-  - Traditional Chinese (`zh-TW`)
+- **Multilingual Speech Recognition (Apple Speech / Local Offline Whisper / Cloud ASR)**: Defaults to **Auto-Detect (`auto`)**, with menu-bar & Settings language switching for:
+  - Auto-Detect (`auto`)
+  - Chinese (`zh-CN`)
   - English (`en-US`)
   - Japanese (`ja-JP`)
   - Korean (`ko-KR`)
+  - French (`fr-FR`)
 - **Floating Capsule HUD**:
   - Frameless `NSPanel` (`.nonactivatingPanel`) + `NSVisualEffectView` (`.hudWindow`), 56px height, 28px corner radius, bottom-centered.
   - 5-bar real-time RMS audio waveform (`44×32px`) with `[0.5, 0.8, 1.0, 0.75, 0.55]` bar weights, 40% attack / 15% release envelope, and ±4% per-bar jitter.

@@ -89,13 +89,14 @@ VoiceInput 需要以下三项 macOS 隐私权限（**系统设置 → 隐私与�
 
 ### 3. 切换识别语言（Language）
 
-点击顶部菜单栏图标 → **Language**，默认开箱即用 **简体中文 (`zh-CN`)**，支持一键切换：
+点击顶部菜单栏图标 → **Language**，默认开启 **Auto-Detect（自动识别语种）**，也支持一键锁定常用语言：
 
-- `简体中文 (Simplified Chinese)` — `zh-CN`（默认）
-- `繁體中文 (Traditional Chinese)` — `zh-TW`
+- `Auto-Detect (Multilingual)` — `auto`（默认，自动识别多语种）
+- `中文 (Chinese)` — `zh-CN`
 - `English` — `en-US`
 - `日本語 (Japanese)` — `ja-JP`
 - `한국어 (Korean)` — `ko-KR`
+- `Français (French)` — `fr-FR`
 
 设置自动保存在 `UserDefaults`；录音与润色期间语言菜单会锁定，避免中途切换造成显示与实际识别语言不一致。
 

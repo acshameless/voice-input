@@ -213,7 +213,7 @@ final class VoiceInputTests: XCTestCase {
 
     func testAllSixLanguagesAvailable() {
         let codes = Set(RecognitionLanguage.allCases.map(\.rawValue))
-        XCTAssertEqual(codes, ["auto", "zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"])
+        XCTAssertEqual(codes, ["auto", "zh-CN", "en-US", "ja-JP", "ko-KR", "fr-FR"])
     }
 
     func testLLMSettingsAtomicSaveAndKeychainFailureDoesNotCorruptExistingConfig() throws {
