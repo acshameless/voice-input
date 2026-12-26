@@ -1008,28 +1008,23 @@
 
         <div class="install-box">
           <div class="install-head">
-            <span>从源码构建与校验</span>
+            <span>一行命令直接安装（无需克隆编译）</span>
             <button type="button" class="copy-trigger" id="copyCmdBtn">复制命令</button>
           </div>
-          <pre class="install-code" id="installCode">git clone https://github.com/acshameless/voice-input.git
-cd voice-input
-make install
-
-# 校验官方 Release 安装包 SHA-256
-shasum -a 256 -c SHA256SUMS.txt</pre>
+          <pre class="install-code" id="installCode">curl -fsSL https://raw.githubusercontent.com/acshameless/voice-input/main/install.sh | sh</pre>
         </div>
       </div>
     </section>
 
     <section class="download-band" id="download">
       <div class="container">
-        <h2>现在开始用声音写作</h2>
-        <p>免费开源（MIT 协议）。预构建安装包支持 Apple Silicon，Intel Mac 可直接通过源码一键构建安装。</p>
+        <h2>下载安装包，拖入应用程序即用</h2>
+        <p>免费开源（MIT 协议）。下载 .dmg 镜像拖进 Applications 即可运行，也支持上方一行命令自动校验并安装最新版。</p>
         <a class="btn-primary" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-          前往 GitHub Releases 下载
+          下载最新版 macOS 安装包 (.dmg)
         </a>
         <p class="download-meta">
-          适用于 macOS 14.0+ · 查看 <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">完整中文使用指南</a> 或 <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 源码仓库</a>
+          适用于 macOS 14.0+ (Apple Silicon) · 查看 <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">完整中文使用指南</a> 或 <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 源码仓库</a>
         </p>
       </div>
     </section>
