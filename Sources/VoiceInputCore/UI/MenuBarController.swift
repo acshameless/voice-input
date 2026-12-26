@@ -12,9 +12,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     public var onSelectLanguage: ((RecognitionLanguage) -> Void)?
+    public var onSelectASREngine: ((ASREngine) -> Void)?
     public var onSelectHotkey: ((PushToTalkKey) -> Void)?
     public var onToggleLLM: ((Bool) -> Void)?
     public var onOpenLLMSettings: (() -> Void)?
+    public var onOpenASRSettings: (() -> Void)?
     public var onOpenAccessibilitySettings: (() -> Void)?
     public var onOpenMicrophoneSettings: (() -> Void)?
     public var onOpenSpeechSettings: (() -> Void)?
@@ -33,6 +35,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission…", action: #selector(handleOpenSpeech), keyEquivalent: "")
 
     private var languageMenuItems: [RecognitionLanguage: NSMenuItem] = [:]
+    private var asrEngineMenuItems: [ASREngine: NSMenuItem] = [:]
     private var hotkeyMenuItems: [PushToTalkKey: NSMenuItem] = [:]
     private let llmEnableItem = NSMenuItem(title: "Enable LLM Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
 
@@ -84,6 +87,25 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(speechItem)
 
         menu.addItem(.separator())
+
+        // Speech Engine submenu
+        let engineParent = NSMenuItem(title: "Speech Engine", action: nil, keyEquivalent: "")
+        engineParent.image = NSImage(systemSymbolName: "waveform.and.mic", accessibilityDescription: nil)
+        let engineSubmenu = NSMenu(title: "Speech Engine")
+        engineSubmenu.autoenablesItems = false
+        for engine in ASREngine.allCases {
+            let item = NSMenuItem(title: engine.displayName, action: #selector(handleSelectASREngine(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = engine.rawValue
+            engineSubmenu.addItem(item)
+            asrEngineMenuItems[engine] = item
+        }
+        engineSubmenu.addItem(.separator())
+        let asrSettingsItem = NSMenuItem(title: "Configure Multilingual ASR…", action: #selector(handleOpenASRSettings), keyEquivalent: "")
+        asrSettingsItem.target = self
+        engineSubmenu.addItem(asrSettingsItem)
+        engineParent.submenu = engineSubmenu
+        menu.addItem(engineParent)
 
         // Language submenu
         let languageParent = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
@@ -173,6 +195,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             lockLanguages = false
         }
 
+        let activeEngine = settings.asrEngine
+        for (engine, item) in asrEngineMenuItems {
+            item.state = (engine == activeEngine) ? .on : .off
+            item.isEnabled = !lockLanguages
+        }
+
         for (lang, item) in languageMenuItems {
             item.state = (lang == activeLang) ? .on : .off
             item.isEnabled = !lockLanguages
@@ -202,9 +230,13 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             noticeMenuItem.isHidden = true
         }
 
+        let modeLabel = (activeEngine == .whisperAPI && settings.isWhisperASRConfigured)
+            ? "Multilingual"
+            : activeLang.shortLabel
+
         switch currentStatus {
         case .idle:
-            statusMenuItem.title = "Hold \(activeHotkey.shortLabel) to Dictate • \(activeLang.shortLabel)"
+            statusMenuItem.title = "Hold \(activeHotkey.shortLabel) to Dictate • \(modeLabel)"
         case .recording(let sessionLang):
             statusMenuItem.title = "Recording… (\(sessionLang.shortLabel))"
         case .stopping:
@@ -261,6 +293,22 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             button.image = image
             button.contentTintColor = nil
         }
+    }
+
+    @objc private func handleSelectASREngine(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String,
+              let engine = ASREngine(rawValue: raw) else { return }
+        if engine == .whisperAPI && !settings.isWhisperASRConfigured {
+            onOpenASRSettings?()
+            return
+        }
+        settings.asrEngine = engine
+        refreshMenuState()
+        onSelectASREngine?(engine)
+    }
+
+    @objc private func handleOpenASRSettings() {
+        onOpenASRSettings?()
     }
 
     @objc private func handleSelectLanguage(_ sender: NSMenuItem) {

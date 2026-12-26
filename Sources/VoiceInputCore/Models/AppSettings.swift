@@ -18,6 +18,10 @@ public final class AppSettings {
     public enum Keys {
         public static let language = "VoiceInput.recognitionLanguage"
         public static let pushToTalkKey = "VoiceInput.pushToTalkKey"
+        public static let asrEngine = "VoiceInput.asrEngine"
+        public static let asrBaseURL = "VoiceInput.asrBaseURL"
+        public static let asrAPIKey = "VoiceInput.asrAPIKey"
+        public static let asrModel = "VoiceInput.asrModel"
         public static let llmEnabled = "VoiceInput.llmEnabled"
         public static let llmBaseURL = "VoiceInput.llmBaseURL"
         public static let llmAPIKey = "VoiceInput.llmAPIKey"
@@ -26,6 +30,8 @@ public final class AppSettings {
 
     public static let defaultBaseURL = "https://api.openai.com/v1"
     public static let defaultModel = "gpt-4o-mini"
+    public static let defaultASRBaseURL = "https://api.groq.com/openai/v1"
+    public static let defaultASRModel = "whisper-large-v3-turbo"
 
     private let defaults: UserDefaults
     private let secretStore: SecretStoring
@@ -65,6 +71,96 @@ public final class AppSettings {
         set {
             defaults.set(newValue.rawValue, forKey: Keys.pushToTalkKey)
         }
+    }
+
+    public var asrEngine: ASREngine {
+        get {
+            guard let raw = defaults.string(forKey: Keys.asrEngine),
+                  let engine = ASREngine(rawValue: raw) else {
+                return .defaultEngine
+            }
+            return engine
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.asrEngine)
+        }
+    }
+
+    public var asrBaseURL: String {
+        get {
+            if let value = defaults.string(forKey: Keys.asrBaseURL), !value.isEmpty {
+                return value
+            }
+            return Self.defaultASRBaseURL
+        }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.asrBaseURL)
+        }
+    }
+
+    public var asrAPIKey: String {
+        get {
+            switch secretStore.readSecret(account: Keys.asrAPIKey) {
+            case .success(let value):
+                return value ?? ""
+            case .failure(let error):
+                lastSecretError = error
+                return ""
+            }
+        }
+        set {
+            try? setASRAPIKey(newValue)
+        }
+    }
+
+    public var asrModel: String {
+        get {
+            if let value = defaults.string(forKey: Keys.asrModel), !value.isEmpty {
+                return value
+            }
+            return Self.defaultASRModel
+        }
+        set {
+            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Keys.asrModel)
+        }
+    }
+
+    public var asrConfiguration: ASRConfiguration {
+        ASRConfiguration(baseURL: asrBaseURL, apiKey: asrAPIKey, model: asrModel)
+    }
+
+    public var isWhisperASRConfigured: Bool {
+        !asrBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !asrAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+        !asrModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public func setASRAPIKey(_ value: String) throws {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let result: Result<Void, KeychainError>
+        if trimmed.isEmpty {
+            result = secretStore.deleteSecret(account: Keys.asrAPIKey)
+        } else {
+            result = secretStore.saveSecret(trimmed, account: Keys.asrAPIKey)
+        }
+        switch result {
+        case .success:
+            lastSecretError = nil
+        case .failure(let error):
+            lastSecretError = error
+            throw error
+        }
+    }
+
+    public func saveASRConfiguration(engine: ASREngine, baseURL: String, apiKey: String, model: String) throws {
+        let trimmedURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedURL.isEmpty {
+            _ = try WhisperTranscriptionService.validatedTranscriptionURL(baseURL: trimmedURL)
+        }
+        try setASRAPIKey(apiKey)
+        self.asrBaseURL = trimmedURL
+        self.asrModel = model
+        self.asrEngine = engine
     }
 
     public var llmEnabled: Bool {

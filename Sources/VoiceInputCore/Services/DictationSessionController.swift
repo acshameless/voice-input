@@ -129,9 +129,15 @@ public final class DictationSessionController {
 
         speechService.onError = { [weak self] sessionID, error in
             Task { @MainActor [weak self] in
-                guard let self = self,
-                      case .recording(let activeID, _) = self.state,
-                      activeID == sessionID else { return }
+                guard let self = self else { return }
+                let matchesActive: Bool
+                switch self.state {
+                case .recording(let activeID, _), .stopping(let activeID):
+                    matchesActive = (activeID == sessionID)
+                case .idle, .refining:
+                    matchesActive = false
+                }
+                guard matchesActive else { return }
                 NSLog("VoiceInput speech error: \(error.localizedDescription)")
                 self.speechService.cancelRecording(sessionID: sessionID)
                 self.onStatusMessage?("Speech error: \(error.localizedDescription)")
@@ -177,6 +183,9 @@ public final class DictationSessionController {
         // Synchronously transition to .stopping so repeated Fn Up cannot re-enter
         state = .stopping(sessionID: sessionID)
         let capturedTargetPID = targetAppPID
+        if settings.asrEngine == .whisperAPI && settings.isWhisperASRConfigured {
+            hud.updateTranscript("Transcribing…")
+        }
 
         let task = Task { @MainActor [weak self] in
             guard let self = self else { return }

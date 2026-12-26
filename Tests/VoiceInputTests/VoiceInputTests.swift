@@ -743,4 +743,102 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(hud.refiningShownCount, 1)
         XCTAssertEqual(controller.state, .idle)
     }
+
+    // MARK: Multilingual ASR (Whisper / SenseVoice)
+
+    func testASRSettingsPersistenceAndKeychainStorage() throws {
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        XCTAssertEqual(settings.asrEngine, .appleSpeech)
+        XCTAssertFalse(settings.isWhisperASRConfigured)
+
+        try settings.saveASRConfiguration(
+            engine: .whisperAPI,
+            baseURL: "https://api.siliconflow.cn/v1",
+            apiKey: "sk-asr-secret",
+            model: "FunAudioLLM/SenseVoiceSmall"
+        )
+
+        XCTAssertEqual(settings.asrEngine, .whisperAPI)
+        XCTAssertTrue(settings.isWhisperASRConfigured)
+        XCTAssertNil(defaults.string(forKey: AppSettings.Keys.asrAPIKey))
+        XCTAssertEqual(secretStore.rawValue(for: AppSettings.Keys.asrAPIKey), "sk-asr-secret")
+
+        let reloaded = AppSettings(defaults: defaults, secretStore: secretStore)
+        XCTAssertEqual(reloaded.asrEngine, .whisperAPI)
+        XCTAssertEqual(reloaded.asrBaseURL, "https://api.siliconflow.cn/v1")
+        XCTAssertEqual(reloaded.asrModel, "FunAudioLLM/SenseVoiceSmall")
+        XCTAssertEqual(reloaded.asrAPIKey, "sk-asr-secret")
+    }
+
+    func testWhisperWAVEncodingAndMultipartPayload() throws {
+        let samples: [Int16] = [0, 1000, -1000, 32767, -32768]
+        let wav = WhisperTranscriptionService.encodeWAV(samples: samples, sampleRate: 16_000)
+
+        XCTAssertEqual(wav.count, 44 + samples.count * 2)
+        XCTAssertEqual(String(data: wav.subdata(in: 0..<4), encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: wav.subdata(in: 8..<12), encoding: .ascii), "WAVE")
+        XCTAssertEqual(String(data: wav.subdata(in: 36..<40), encoding: .ascii), "data")
+
+        let body = WhisperTranscriptionService.buildMultipartBody(
+            wavData: wav,
+            model: "whisper-large-v3-turbo",
+            boundary: "TestBoundary"
+        )
+        let bodyPrefix = String(data: body.prefix(300), encoding: .utf8) ?? ""
+        XCTAssertTrue(bodyPrefix.contains("name=\"model\"\r\n\r\nwhisper-large-v3-turbo"))
+        XCTAssertTrue(bodyPrefix.contains("name=\"response_format\"\r\n\r\njson"))
+        XCTAssertTrue(bodyPrefix.contains("filename=\"audio.wav\""))
+    }
+
+    func testWhisperTranscriptionURLValidationAndPresetDetection() throws {
+        let groqURL = try WhisperTranscriptionService.validatedTranscriptionURL(
+            baseURL: "https://api.groq.com/openai/v1"
+        )
+        XCTAssertEqual(groqURL.absoluteString, "https://api.groq.com/openai/v1/audio/transcriptions")
+
+        let localURL = try WhisperTranscriptionService.validatedTranscriptionURL(
+            baseURL: "http://127.0.0.1:8080/v1"
+        )
+        XCTAssertEqual(localURL.absoluteString, "http://127.0.0.1:8080/v1/audio/transcriptions")
+
+        XCTAssertThrowsError(
+            try WhisperTranscriptionService.validatedTranscriptionURL(baseURL: "http://remote.example.com/v1")
+        ) { error in
+            XCTAssertEqual(error as? WhisperASRError, .insecureBaseURL)
+        }
+
+        XCTAssertEqual(ASRProviderPreset.detect(from: "https://api.groq.com/openai/v1"), .groq)
+        XCTAssertEqual(ASRProviderPreset.detect(from: "https://api.siliconflow.cn/v1"), .siliconFlow)
+        XCTAssertEqual(ASRProviderPreset.detect(from: "https://api.openai.com/v1"), .openAI)
+        XCTAssertEqual(ASRProviderPreset.detect(from: "http://127.0.0.1:8080/v1"), .localWhisper)
+    }
+
+    func testWhisperTranscribeWAVHTTPContract() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MockURLProtocol.self]
+        let session = URLSession(configuration: config)
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        let service = WhisperTranscriptionService(settings: settings, session: session)
+
+        MockURLProtocol.handler = { request in
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertEqual(request.url?.absoluteString, "https://api.groq.com/openai/v1/audio/transcriptions")
+            XCTAssertEqual(request.value(forHTTPHeaderField: "Authorization"), "Bearer gsk-test")
+            XCTAssertTrue(request.value(forHTTPHeaderField: "Content-Type")?.hasPrefix("multipart/form-data; boundary=") == true)
+
+            let body = #"{"text":"我在用 VoiceInput，like とても便利だし 정말 좋아요!"}"#
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(body.utf8))
+        }
+
+        let wav = WhisperTranscriptionService.encodeWAV(samples: [0, 500, -500], sampleRate: 16_000)
+        let asrConfig = ASRConfiguration(
+            engine: .whisperAPI,
+            baseURL: "https://api.groq.com/openai/v1",
+            apiKey: "gsk-test",
+            model: "whisper-large-v3-turbo"
+        )
+        let transcript = try await service.transcribeWAV(wavData: wav, configuration: asrConfig)
+        XCTAssertEqual(transcript, "我在用 VoiceInput，like とても便利だし 정말 좋아요!")
+    }
 }

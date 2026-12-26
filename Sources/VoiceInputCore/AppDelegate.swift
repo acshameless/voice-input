@@ -5,7 +5,7 @@ import Foundation
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settings = AppSettings.shared
     private let fnMonitor = FnKeyMonitor()
-    private let speechService = SpeechRecognizerService()
+    private lazy var speechService = CompositeSpeechRecognizer(settings: settings)
     private let textInjector = TextInjector()
     private let llmRefiner = LLMRefiner()
     private let focusTracker = WorkspaceFocusTracker()
@@ -88,7 +88,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         menuBar.onOpenLLMSettings = { [weak self] in
-            self?.openLLMSettings()
+            self?.openSettings(pane: .llm)
+        }
+
+        menuBar.onOpenASRSettings = { [weak self] in
+            self?.openSettings(pane: .speech)
+        }
+
+        menuBar.onSelectASREngine = { [weak self] _ in
+            self?.settingsWindowController?.syncEnabledState()
+            self?.refreshPermissionWarnings()
         }
 
         menuBar.onToggleLLM = { [weak self] _ in
@@ -143,11 +152,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshPermissionWarnings() {
+        let usingWhisper = (settings.asrEngine == .whisperAPI && settings.isWhisperASRConfigured)
         let states = SpeechRecognizerService.currentPermissionStates()
         let axMissing = !FnKeyMonitor.isAccessibilityGranted(prompt: false)
         let tapInactive = !fnMonitor.isTapActive
         let micMissing = states.microphone != .authorized
-        let speechMissing = states.speech != .authorized
+        let speechMissing = !usingWhisper && states.speech != .authorized
 
         menuBar.setPermissionWarnings(
             accessibility: axMissing || tapInactive,
@@ -206,15 +216,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openLLMSettings() {
+    private func openSettings(pane: LLMSettingsWindowController.Pane) {
         if settingsWindowController == nil {
             let controller = LLMSettingsWindowController(settings: settings, refiner: llmRefiner)
             controller.onSettingsSaved = { [weak self] in
                 self?.menuBar.refreshMenuState()
+                self?.refreshPermissionWarnings()
             }
             settingsWindowController = controller
         }
-        settingsWindowController?.showWindowAndFocus()
+        settingsWindowController?.showWindowAndFocus(pane: pane)
     }
 
     private func showAboutPanel() {
@@ -232,8 +243,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleFnDownWithPermissionCheck() {
+        let usingWhisper = (settings.asrEngine == .whisperAPI && settings.isWhisperASRConfigured)
         let states = SpeechRecognizerService.currentPermissionStates()
-        if states.microphone == .notDetermined || states.speech == .notDetermined {
+
+        if states.microphone == .notDetermined || (!usingWhisper && states.speech == .notDetermined) {
             NSApp.activate(ignoringOtherApps: true)
             Task { @MainActor [weak self] in
                 _ = await SpeechRecognizerService.requestPermissions()
@@ -249,7 +262,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        if states.speech == .denied {
+        if !usingWhisper && states.speech == .denied {
             refreshPermissionWarnings()
             menuBar.setNotice("Speech Recognition permission denied")
             hudPanel.showTemporaryNotice("Speech permission denied")

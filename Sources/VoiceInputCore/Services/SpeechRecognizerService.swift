@@ -152,6 +152,13 @@ public final class SpeechRecognizerService: SpeechRecognizing {
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.shouldReportPartialResults = true
         request.addsPunctuation = true
+        request.taskHint = .dictation
+        request.contextualStrings = [
+            "Python", "JSON", "Git", "GitHub", "Docker", "API", "LLM", "macOS", "iOS",
+            "Swift", "SwiftUI", "AppKit", "React", "TypeScript", "JavaScript", "Node",
+            "Claude", "Gemini", "DeepSeek", "OpenAI", "Whisper", "Ollama", "Cloudflare",
+            "Markdown", "VoiceInput", "like", "okay", "Japanese", "Korean", "English"
+        ]
 
         let inputNode = engine.inputNode
         let recordingFormat = inputNode.outputFormat(forBus: 0)
