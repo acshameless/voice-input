@@ -275,6 +275,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleToggleLLM() {
         let next = !settings.llmEnabled
+        if next && !settings.isLLMConfigured {
+            // Guide user straight into LLM Settings instead of leaving an unconfigured checkmark
+            onOpenLLMSettings?()
+            return
+        }
         settings.llmEnabled = next
         refreshMenuState()
         onToggleLLM?(next)
