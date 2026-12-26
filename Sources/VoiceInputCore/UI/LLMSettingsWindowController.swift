@@ -33,7 +33,7 @@ public enum LLMProviderPreset: Int, CaseIterable {
         switch self {
         case .gemini: return ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"]
         case .openAI: return ["gpt-4o-mini", "gpt-4.1-nano", "gpt-4.1-mini"]
-        case .deepSeek: return ["deepseek-chat"]
+        case .deepSeek: return ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"]
         case .ollama: return ["qwen2.5:3b", "qwen2.5:7b", "llama3.2:3b"]
         case .custom: return ["gpt-4o-mini"]
         }
