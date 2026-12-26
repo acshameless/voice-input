@@ -53,19 +53,18 @@ public final class WorkspaceFocusTracker: FocusTracking {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
     }
 
-    /// Inspects macOS Accessibility to detect whether the user's cursor is inside an input field / editor.
-    /// Uses opt-out on explicitly non-editable roles (Window, Button, Image, ScrollArea, Finder list, etc.)
-    /// so modern Chromium, Electron, IDE, and Terminal editors are never falsely treated as non-editable.
+    /// Only returns `false` when macOS Accessibility explicitly reports a focused non-text control
+    /// (e.g. a Button, Menu, Outline/Finder list, Image). If an app (such as Electron/Chrome/IDE/Terminal)
+    /// does not expose AX focus or returns a generic container, returns `true` so direct paste always works.
     public func hasEditableTextInputFocus() -> Bool {
         let systemWide = AXUIElementCreateSystemWide()
         var focusedRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
               let focusedRef = focusedRef else {
-            return false
+            return true
         }
         let element = focusedRef as! AXUIElement
 
-        // 1. Explicit editable roles or settable text attributes -> definitely an input box
         var valueSettable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable) == .success,
            valueSettable.boolValue {
@@ -80,16 +79,12 @@ public final class WorkspaceFocusTracker: FocusTracking {
         var roleRef: CFTypeRef?
         if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
            let role = roleRef as? String {
-            let nonEditableRoles: Set<String> = [
-                kAXWindowRole as String,
-                kAXApplicationRole as String,
+            let strictlyNonTextRoles: Set<String> = [
                 kAXButtonRole as String,
                 kAXImageRole as String,
                 kAXToolbarRole as String,
                 kAXMenuBarRole as String,
                 kAXMenuRole as String,
-                kAXScrollAreaRole as String,
-                kAXSplitterRole as String,
                 kAXOutlineRole as String,
                 kAXTableRole as String,
                 kAXListRole as String,
@@ -97,14 +92,11 @@ public final class WorkspaceFocusTracker: FocusTracking {
                 kAXRadioButtonRole as String,
                 kAXPopUpButtonRole as String,
                 kAXSliderRole as String,
-                kAXTabGroupRole as String,
-                kAXStaticTextRole as String
+                kAXTabGroupRole as String
             ]
-            if nonEditableRoles.contains(role) {
+            if strictlyNonTextRoles.contains(role) {
                 return false
             }
-            // AXTextField, AXTextArea, AXComboBox, AXSearchField, AXWebArea, AXGroup, AXUnknown -> editable
-            return true
         }
 
         return true

@@ -8,10 +8,16 @@ import SwiftUI
 public final class FloatingDraftPanel {
     private var panel: NSPanel?
     private let viewModel = DraftPadViewModel()
+    private var autoDismissTask: Task<Void, Never>?
+    private var showGeneration: UInt64 = 0
 
     public init() {}
 
-    public func show(text: String, notice: String) {
+    public func show(text: String, notice: String, autoDismissSeconds: TimeInterval = 4.5) {
+        autoDismissTask?.cancel()
+        showGeneration &+= 1
+        let capturedGen = showGeneration
+
         viewModel.text = text
         viewModel.notice = notice
         viewModel.copied = false
@@ -19,6 +25,7 @@ public final class FloatingDraftPanel {
         if panel == nil {
             let hosting = NSHostingController(rootView: DraftPadView(
                 vm: viewModel,
+                onInteract: { [weak self] in self?.cancelAutoDismiss() },
                 onCopy: { [weak self] in self?.copyCurrentText() },
                 onClear: { [weak self] in self?.clearAndHide() },
                 onClose: { [weak self] in self?.hide() }
@@ -48,9 +55,24 @@ public final class FloatingDraftPanel {
             ctx.duration = 0.18
             panel?.animator().alphaValue = 1.0
         }
+
+        // Automatically dismiss after the user sees it unless they hover/interact to edit
+        autoDismissTask = Task { @MainActor [weak self] in
+            let nanos = UInt64(max(1.0, autoDismissSeconds) * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard let self = self, !Task.isCancelled, self.showGeneration == capturedGen else { return }
+            self.hide()
+        }
+    }
+
+    public func cancelAutoDismiss() {
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
     }
 
     public func hide() {
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
         guard let p = panel, p.isVisible else { return }
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.14
@@ -98,6 +120,7 @@ private final class DraftPadViewModel: ObservableObject {
 
 private struct DraftPadView: View {
     @ObservedObject var vm: DraftPadViewModel
+    let onInteract: () -> Void
     let onCopy: () -> Void
     let onClear: () -> Void
     let onClose: () -> Void
@@ -179,5 +202,8 @@ private struct DraftPadView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(goldBright.opacity(0.55), lineWidth: 1)
         )
+        .onHover { hovering in
+            if hovering { onInteract() }
+        }
     }
 }
