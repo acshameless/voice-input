@@ -14,6 +14,7 @@ let package = Package(
             name: "VoiceInputCore",
             path: "Sources/VoiceInputCore",
             linkerSettings: [
+                .linkedFramework("Accelerate"),
                 .linkedFramework("AppKit"),
                 .linkedFramework("AVFoundation"),
                 .linkedFramework("Speech"),

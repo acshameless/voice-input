@@ -955,4 +955,108 @@ final class VoiceInputTests: XCTestCase {
         profile.reset()
         XCTAssertTrue(profile.topLearnedTerms().isEmpty)
     }
+
+    func testSpeakerVoiceprintExtractionSimilarityFilteringAndEnrollment() {
+        // Primary speaker: rich low-mid harmonics (180Hz + 360Hz + 540Hz)
+        let primaryA: [Int16] = (0..<8_000).map { i in
+            let t = Double(i) / 16_000.0
+            let s = 0.55 * sin(2 * .pi * 180 * t) + 0.30 * sin(2 * .pi * 360 * t) + 0.15 * sin(2 * .pi * 540 * t)
+            return Int16(s * 9000.0)
+        }
+        let primaryB: [Int16] = (0..<8_000).map { i in
+            let t = Double(i) / 16_000.0
+            let s = 0.52 * sin(2 * .pi * 185 * t) + 0.32 * sin(2 * .pi * 370 * t) + 0.16 * sin(2 * .pi * 555 * t)
+            return Int16(s * 8500.0)
+        }
+        // Interrupting background speaker: distinct high-pitched formant profile (1200Hz + 2400Hz)
+        let interrupter: [Int16] = (0..<8_000).map { i in
+            let t = Double(i) / 16_000.0
+            let s = 0.6 * sin(2 * .pi * 1200 * t) + 0.4 * sin(2 * .pi * 2400 * t)
+            return Int16(s * 6000.0)
+        }
+
+        let vecA = SpeakerVoiceprintFilter.extractVector(from: primaryA)
+        let vecB = SpeakerVoiceprintFilter.extractVector(from: primaryB)
+        let vecOther = SpeakerVoiceprintFilter.extractVector(from: interrupter)
+
+        XCTAssertNotNil(vecA)
+        XCTAssertNotNil(vecB)
+        XCTAssertNotNil(vecOther)
+        XCTAssertEqual(vecA?.count, SpeakerVoiceprintFilter.vectorDimension)
+
+        let sameSim = SpeakerVoiceprintFilter.cosineSimilarity(vecA!, vecB!)
+        let otherSim = SpeakerVoiceprintFilter.cosineSimilarity(vecA!, vecOther!)
+        XCTAssertGreaterThan(sameSim, 0.90)
+        XCTAssertLessThan(otherSim, sameSim - 0.25)
+
+        // Filtering drops interrupting background speaker while preserving primary speaker's clause
+        let kept = SpeakerVoiceprintFilter.filterClauses([primaryB, interrupter], referenceVoiceprint: vecA!)
+        XCTAssertEqual(kept.count, 1)
+        XCTAssertEqual(kept[0].count, primaryB.count)
+
+        // PersonalVoiceProfileStore requires 3 samples before activating enrolledVoiceprint
+        let profile = PersonalVoiceProfileStore(defaults: defaults)
+        XCTAssertNil(profile.enrolledVoiceprint)
+        profile.enrollVoiceprint(from: primaryA)
+        profile.enrollVoiceprint(from: primaryB)
+        XCTAssertNil(profile.enrolledVoiceprint)
+        profile.enrollVoiceprint(from: primaryA)
+        XCTAssertNotNil(profile.enrolledVoiceprint)
+        XCTAssertEqual(profile.voiceprintSamplesCount, 3)
+    }
+
+    @MainActor
+    func testConcurrentMultiAppDictationWhilePreviousRefining() async throws {
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        try settings.saveLLMConfiguration(baseURL: "https://api.openai.com/v1", apiKey: "sk-test", model: "gpt-4o-mini")
+        settings.llmEnabled = true
+
+        let speech = MockSpeechRecognizer()
+        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "第一句在应用A", isFinal: true, timedOut: false)
+        speech.stopOutcomesBySession[2] = SpeechRecognitionOutcome(text: "第二句在应用B", isFinal: true, timedOut: false)
+
+        let injector = MockTextInjector()
+        let llm = MockLLMRefiner()
+        llm.delayNanoseconds = 80_000_000
+        llm.result = .success("精修完成")
+
+        let focus = MockFocusTracker()
+        focus.currentPID = 1001 // App A
+        let hud = MockHUD()
+        var draftFallbacks: [(String, String)] = []
+
+        let controller = DictationSessionController(
+            settings: settings,
+            speechService: speech,
+            textInjector: injector,
+            llmRefiner: llm,
+            focusTracker: focus,
+            hud: hud
+        )
+        controller.onDraftFallback = { text, hint in
+            draftFallbacks.append((text, hint))
+        }
+
+        // Session 1 starts in App A and releases -> enters slow LLM refining
+        controller.handleFnDown()
+        let task1 = controller.handleFnUp()
+        XCTAssertNotNil(task1)
+
+        // Immediately switch to App B and start Session 2 while Session 1 is still refining!
+        focus.simulateAppSwitch(to: 2002)
+        controller.handleFnDown()
+        XCTAssertEqual(controller.activeSessionCount, 2)
+        let task2 = controller.handleFnUp()
+        XCTAssertNotNil(task2)
+
+        await task1?.value
+        await task2?.value
+
+        // Session 1 (App A) saw focus change -> saved safely to Draft Pad without pasting into App B
+        // Session 2 (App B) stayed focused -> pasted cleanly into App B!
+        XCTAssertEqual(injector.injectedTexts, ["精修完成"])
+        XCTAssertTrue(draftFallbacks.contains(where: { $0.1.contains("窗口已切换") }))
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertEqual(controller.activeSessionCount, 0)
+    }
 }

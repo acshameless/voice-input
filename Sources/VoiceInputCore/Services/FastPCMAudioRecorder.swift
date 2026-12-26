@@ -57,6 +57,7 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
 
     private var reusableEngine: AVAudioEngine?
     private var pcmSamples: [Int16] = []
+    private var stoppedBuffers: [UInt64: [Int16]] = [:]
     private var activeSessionID: UInt64 = 0
     private var isRecording = false
 
@@ -79,6 +80,11 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
         onError: @escaping @Sendable (Error) -> Void
     ) {
         stateQueue.sync {
+            // If a previous session was still in its 85ms stop tail when a new concurrent recording
+            // begins, snapshot its PCM buffer so the earlier session finishes without audio loss.
+            if isRecording, activeSessionID != 0, !pcmSamples.isEmpty {
+                stoppedBuffers[activeSessionID] = pcmSamples
+            }
             activeSessionID = sessionID
             isRecording = true
             pcmSamples.removeAll(keepingCapacity: true)
@@ -179,18 +185,25 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                     return
                 }
 
-                if let engine = self.reusableEngine {
+                // Only stop the hardware engine if this session still owns the active mic slot
+                let isStillActive: Bool = self.stateQueue.sync {
+                    self.activeSessionID == sessionID
+                }
+
+                if isStillActive, let engine = self.reusableEngine {
                     engine.inputNode.removeTap(onBus: 0)
                     if engine.isRunning { engine.stop() }
                     engine.prepare()
                 }
 
                 let captured: [Int16] = self.stateQueue.sync {
-                    guard self.activeSessionID == sessionID else { return [] }
-                    self.isRecording = false
-                    let copy = self.pcmSamples
-                    self.pcmSamples.removeAll(keepingCapacity: false)
-                    return copy
+                    if self.activeSessionID == sessionID {
+                        self.isRecording = false
+                        let copy = self.pcmSamples
+                        self.pcmSamples.removeAll(keepingCapacity: false)
+                        return copy
+                    }
+                    return self.stoppedBuffers.removeValue(forKey: sessionID) ?? []
                 }
 
                 continuation.resume(returning: captured)
@@ -200,7 +213,12 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
 
     public func cancel(sessionID: UInt64? = nil) {
         let shouldStop: Bool = stateQueue.sync {
-            if let expected = sessionID, activeSessionID != expected { return false }
+            if let expected = sessionID {
+                stoppedBuffers.removeValue(forKey: expected)
+                if activeSessionID != expected { return false }
+            } else {
+                stoppedBuffers.removeAll()
+            }
             activeSessionID &+= 1
             if activeSessionID == 0 { activeSessionID = 1 }
             isRecording = false

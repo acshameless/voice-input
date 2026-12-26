@@ -46,7 +46,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
     private let recorder: FastPCMAudioRecorder
     private let stateQueue = DispatchQueue(label: "com.voiceinput.whisper.state")
     private var currentSessionID: UInt64 = 0
-    private var sessionLanguage: RecognitionLanguage = .auto
+    private var sessionLanguages: [UInt64: RecognitionLanguage] = [:]
 
     public init(
         settings: AppSettings = .shared,
@@ -114,7 +114,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         let sessionID: UInt64 = stateQueue.sync {
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
-            sessionLanguage = language
+            sessionLanguages[currentSessionID] = language
             return currentSessionID
         }
 
@@ -138,15 +138,33 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
             return SpeechRecognitionOutcome(text: "", isFinal: true, timedOut: false)
         }
 
+        var filteredSamples = samples
+        let voiceProfile = PersonalVoiceProfileStore.shared
+        if voiceProfile.voiceprintFilterEnabled, let refPrint = voiceProfile.enrolledVoiceprint {
+            let clauses = FastPCMAudioRecorder.splitByPauses(samples: samples)
+            if clauses.count > 1 {
+                let kept = SpeakerVoiceprintFilter.filterClauses(clauses, referenceVoiceprint: refPrint)
+                filteredSamples = kept.flatMap { $0 }
+            }
+        }
+
         let wavData = FastPCMAudioRecorder.encodeWAV(
-            samples: samples,
+            samples: filteredSamples,
             sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
         )
         let config = settings.asrConfiguration
-        let langCode = stateQueue.sync { sessionLanguage.whisperLanguageCode }
+        let langCode = stateQueue.sync {
+            sessionLanguages.removeValue(forKey: sessionID)?.whisperLanguageCode
+        }
 
         do {
             let text = try await transcribeWAV(wavData: wavData, configuration: config, languageCode: langCode)
+            if !text.isEmpty {
+                let enrollSamples = filteredSamples
+                DispatchQueue.global(qos: .utility).async {
+                    PersonalVoiceProfileStore.shared.enrollVoiceprint(from: enrollSamples)
+                }
+            }
             return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
         } catch {
             NSLog("VoiceInput Multilingual ASR failed: \(error.localizedDescription)")
@@ -159,8 +177,11 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
     public func cancelRecording(sessionID: UInt64? = nil) {
         stateQueue.sync {
-            if let expected = sessionID, currentSessionID != expected {
-                return
+            if let expected = sessionID {
+                sessionLanguages.removeValue(forKey: expected)
+                if currentSessionID != expected { return }
+            } else {
+                sessionLanguages.removeAll()
             }
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }

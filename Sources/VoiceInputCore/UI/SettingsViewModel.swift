@@ -85,6 +85,8 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var accentProfile: AccentProfile = .standard
     @Published public var learnedTerms: [String] = []
     @Published public var learnedDictationCount: Int = 0
+    @Published public var voiceprintFilterEnabled: Bool = true
+    @Published public var voiceprintSamplesCount: Int = 0
 
     // Dictation History
     @Published public var historyRecords: [DictationRecord] = []
@@ -197,6 +199,8 @@ public final class SettingsViewModel: ObservableObject {
         accentProfile = PersonalVoiceProfileStore.shared.accent
         learnedTerms = PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 12)
         learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
+        voiceprintFilterEnabled = PersonalVoiceProfileStore.shared.voiceprintFilterEnabled
+        voiceprintSamplesCount = PersonalVoiceProfileStore.shared.voiceprintSamplesCount
         historyRecords = historyStore.records
     }
 
@@ -205,11 +209,18 @@ public final class SettingsViewModel: ObservableObject {
         PersonalVoiceProfileStore.shared.accent = accent
     }
 
+    public func setVoiceprintFilterEnabled(_ enabled: Bool) {
+        voiceprintFilterEnabled = enabled
+        PersonalVoiceProfileStore.shared.voiceprintFilterEnabled = enabled
+    }
+
     public func resetLocalVoiceProfile() {
         PersonalVoiceProfileStore.shared.reset()
         accentProfile = .standard
         learnedTerms = []
         learnedDictationCount = 0
+        voiceprintFilterEnabled = true
+        voiceprintSamplesCount = 0
     }
 
     public func saveCustomVocabulary(_ value: String) {
@@ -261,6 +272,9 @@ public final class SettingsViewModel: ObservableObject {
         llmEnabled = settings.llmEnabled
         runtimeAvailable = LocalASRModelManager.isRuntimeAvailable
         isLocalModelInstalled = modelManager.isInstalled(featuredLocalModel)
+        voiceprintFilterEnabled = PersonalVoiceProfileStore.shared.voiceprintFilterEnabled
+        voiceprintSamplesCount = PersonalVoiceProfileStore.shared.voiceprintSamplesCount
+        learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
         refreshPermissions()
     }
 

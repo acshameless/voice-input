@@ -864,7 +864,7 @@ public struct AtelierSettingsRootView: View {
                         .tracking(1.2)
                         .foregroundColor(goldAccent)
                     Spacer()
-                    if vm.learnedDictationCount > 0 || vm.accentProfile != .standard {
+                    if vm.learnedDictationCount > 0 || vm.voiceprintSamplesCount > 0 || vm.accentProfile != .standard {
                         Button("Reset Profile") { vm.resetLocalVoiceProfile() }
                             .controlSize(.small)
                     }
@@ -890,6 +890,32 @@ public struct AtelierSettingsRootView: View {
                      : "Auto-learned locally (\(vm.learnedDictationCount) dictations): " + vm.learnedTerms.joined(separator: ", "))
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.voiceprintFilterEnabled },
+                    set: { vm.setVoiceprintFilterEnabled($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("Speaker Voiceprint Filter (本机声纹识别与旁人语音过滤)")
+                                .font(.system(size: 12.5, weight: .medium))
+                            Text(vm.voiceprintSamplesCount >= 3
+                                 ? "已激活 · \(vm.voiceprintSamplesCount) 次学习"
+                                 : "校准中 \(vm.voiceprintSamplesCount)/3")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(vm.voiceprintSamplesCount >= 3 ? statusGreen : goldAccent)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill((vm.voiceprintSamplesCount >= 3 ? statusGreen : goldAccent).opacity(0.14)))
+                        }
+                        Text("Continuously learns your voiceprint locally via Apple Accelerate and drops interrupting background speakers before transcription.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
 
                 Divider()
 

@@ -77,6 +77,9 @@ public final class PersonalVoiceProfileStore: @unchecked Sendable {
         var accent: AccentProfile = .standard
         var termFrequencies: [String: Int] = [:]
         var totalDictations: Int = 0
+        var voiceprintVector: [Float]? = nil
+        var voiceprintSamplesCount: Int = 0
+        var voiceprintFilterEnabled: Bool = true
     }
 
     private let lock = NSLock()
@@ -114,6 +117,45 @@ public final class PersonalVoiceProfileStore: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return state.totalDictations
+    }
+
+    public var voiceprintFilterEnabled: Bool {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return state.voiceprintFilterEnabled
+        }
+        set {
+            lock.lock()
+            state.voiceprintFilterEnabled = newValue
+            persistLocked()
+            lock.unlock()
+            NotificationCenter.default.post(name: .voiceInputSettingsDidChange, object: AppSettings.shared)
+        }
+    }
+
+    public var voiceprintSamplesCount: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return state.voiceprintSamplesCount
+    }
+
+    /// Requires at least 3 enrolled voice samples before actively filtering out other speakers.
+    public var enrolledVoiceprint: [Float]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard state.voiceprintSamplesCount >= 3 else { return nil }
+        return state.voiceprintVector
+    }
+
+    /// Updates the local speaker voiceprint from a clean utterance (100% on-device EMA).
+    public func enrollVoiceprint(from samples: [Int16]) {
+        guard let vec = SpeakerVoiceprintFilter.extractVector(from: samples) else { return }
+        lock.lock()
+        state.voiceprintVector = SpeakerVoiceprintFilter.blend(existing: state.voiceprintVector, sample: vec)
+        state.voiceprintSamplesCount += 1
+        persistLocked()
+        lock.unlock()
     }
 
     /// Returns the top recurring personal / technical terms learned locally (sorted by frequency).

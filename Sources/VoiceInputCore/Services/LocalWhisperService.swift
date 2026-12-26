@@ -40,7 +40,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
     private let serverQueue = DispatchQueue(label: "com.voiceinput.localwhisper.server", qos: .utility)
 
     private var currentSessionID: UInt64 = 0
-    private var sessionLanguage: RecognitionLanguage = .auto
+    private var sessionLanguages: [UInt64: RecognitionLanguage] = [:]
     private var serverProcess: Process?
     private var serverModelPath: String?
     private var serverPort: Int = 18181
@@ -107,7 +107,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         let sessionID: UInt64 = stateQueue.sync {
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
-            sessionLanguage = language
+            sessionLanguages[currentSessionID] = language
             return currentSessionID
         }
 
@@ -139,13 +139,22 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
         }
 
-        let langCode = stateQueue.sync { sessionLanguage.whisperLanguageCode } ?? "auto"
+        let langCode = stateQueue.sync {
+            sessionLanguages.removeValue(forKey: sessionID)?.whisperLanguageCode
+        } ?? "auto"
 
-        // In Auto-Detect mode, split at natural pauses (>=280ms) so each clause gets independent
-        // Whisper language detection (prevents ZH+EN+JA+KO mixed speech collapsing into one language).
-        let clauses: [[Int16]] = (langCode == "auto")
+        let voiceProfile = PersonalVoiceProfileStore.shared
+        let enrolledPrint = voiceProfile.voiceprintFilterEnabled ? voiceProfile.enrolledVoiceprint : nil
+
+        // Split at natural pauses (>=280ms) for independent per-clause language detection (Auto-Detect)
+        // AND/OR on-device speaker voiceprint filtering to drop interrupting background speakers.
+        var clauses: [[Int16]] = (langCode == "auto" || enrolledPrint != nil)
             ? FastPCMAudioRecorder.splitByPauses(samples: samples)
             : [samples]
+
+        if let refPrint = enrolledPrint, clauses.count > 1 {
+            clauses = SpeakerVoiceprintFilter.filterClauses(clauses, referenceVoiceprint: refPrint)
+        }
 
         do {
             var parts: [String] = []
@@ -170,6 +179,12 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                 }
             }
             let combined = parts.joined(separator: " ")
+            if !combined.isEmpty {
+                let enrollSamples = clauses.count == 1 ? clauses[0] : clauses.flatMap { $0 }
+                DispatchQueue.global(qos: .utility).async {
+                    PersonalVoiceProfileStore.shared.enrollVoiceprint(from: enrollSamples)
+                }
+            }
             return SpeechRecognitionOutcome(text: combined, isFinal: true, timedOut: false)
         } catch {
             NSLog("VoiceInput Local Whisper failed: \(error.localizedDescription)")
@@ -182,8 +197,11 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
 
     public func cancelRecording(sessionID: UInt64? = nil) {
         stateQueue.sync {
-            if let expected = sessionID, currentSessionID != expected {
-                return
+            if let expected = sessionID {
+                sessionLanguages.removeValue(forKey: expected)
+                if currentSessionID != expected { return }
+            } else {
+                sessionLanguages.removeAll()
             }
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
