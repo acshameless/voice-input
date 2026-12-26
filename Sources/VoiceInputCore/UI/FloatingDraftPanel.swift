@@ -13,7 +13,7 @@ public final class FloatingDraftPanel {
 
     public init() {}
 
-    public func show(text: String, notice: String, autoDismissSeconds: TimeInterval = 4.5) {
+    public func show(text: String, notice: String, autoDismissSeconds: TimeInterval = 2.4) {
         autoDismissTask?.cancel()
         showGeneration &+= 1
         let capturedGen = showGeneration

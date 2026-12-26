@@ -377,6 +377,7 @@ public final class DictationSessionController {
                     sound.play()
                 }
                 self.hud.showTemporarySuccess("✓ 已插入 · 已复制到剪贴板 (⌘V)")
+                self.onDraftFallback?(finalText, "已插入并复制 · 悬停可编辑")
             case .skippedEmpty, .cancelled:
                 break
             case .failedFocusMismatch:

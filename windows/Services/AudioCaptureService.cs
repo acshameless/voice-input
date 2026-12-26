@@ -95,7 +95,7 @@ public sealed class AudioCaptureService : IDisposable
     /// <summary>
     /// Energy-based VAD silence trimmer preserving 120ms natural padding.
     /// </summary>
-    public static short[] TrimSilence(short[] samples, double rmsThreshold = 220.0, int paddingMs = 120)
+    public static short[] TrimSilence(short[] samples, double rmsThreshold = 85.0, int paddingMs = 350)
     {
         int frameSize = TargetSampleRate / 50; // 20ms
         if (samples.Length < frameSize) return Array.Empty<short>();

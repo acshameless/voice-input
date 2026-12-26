@@ -164,7 +164,10 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
     }
 
     public func stop(sessionID: UInt64) async -> [Int16] {
-        await withCheckedContinuation { continuation in
+        // Capture trailing 120ms so the user's final syllable is never clipped when releasing the key
+        try? await Task.sleep(nanoseconds: 120_000_000)
+
+        return await withCheckedContinuation { continuation in
             audioQueue.async { [weak self] in
                 guard let self = self else {
                     continuation.resume(returning: [])
@@ -210,14 +213,14 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
         }
     }
 
-    /// Trims leading and trailing room-noise silence using 20ms RMS windows while preserving
-    /// natural 120ms speech padding. Cuts upload/inference latency by 20-45% and eliminates
-    /// Whisper silence hallucinations. Returns empty array if clip contains no speech energy.
+    /// Gentle energy-based VAD silence trimmer: keeps generous 350ms natural padding and
+    /// low 85.0 RMS threshold so soft onset/ending consonants are NEVER clipped, while still
+    /// rejecting pure dead-silent accidental taps.
     public static func trimSilence(
         samples: [Int16],
         sampleRate: Int = 16_000,
-        rmsThreshold: Double = 220.0,
-        paddingMs: Int = 120
+        rmsThreshold: Double = 85.0,
+        paddingMs: Int = 350
     ) -> [Int16] {
         let frameSize = max(1, sampleRate / 50) // 20ms frames
         guard samples.count >= frameSize else { return [] }

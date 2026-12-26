@@ -93,7 +93,7 @@ public partial class FloatingHudWindow : Window
             StatusText.Foreground = new SolidColorBrush(color);
             PositionBottomCenter();
             if (!IsVisible) Show();
-            await Task.Delay(isSuccess ? 700 : 1800);
+            await Task.Delay(isSuccess ? 2400 : 2200);
             if (StatusText.Text == message) Hide();
         });
     }

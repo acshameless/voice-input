@@ -140,21 +140,18 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             samples: samples,
             sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
         )
-        let durationSeconds = Double(samples.count) / FastPCMAudioRecorder.targetSampleRate
         let langCode = stateQueue.sync { sessionLanguage.whisperLanguageCode } ?? "auto"
 
         do {
-            // Fast path: resident Metal-warm whisper-server with -ac 512 (covers up to ~9.5s at ~6x faster speed!)
-            if durationSeconds <= 9.5,
-               let text = try? await transcribeViaResidentServer(wavData: wavData, languageCode: langCode) {
+            // Fast path: resident Metal-warm whisper-server with FULL pretrained audio-ctx (0)
+            // so accuracy & ZH/EN/JA/KO language detection stay at 100% peak quality.
+            if let text = try? await transcribeViaResidentServer(wavData: wavData, languageCode: langCode) {
                 return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
             }
-            // Long clips (>9.5s) or server boot fallback: direct whisper-cli with full context
             let text = try await transcribeViaCLI(
                 wavData: wavData,
                 modelPath: modelURL.path,
-                languageCode: langCode,
-                audioCtx: durationSeconds <= 9.5 ? 512 : 0
+                languageCode: langCode
             )
             return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
         } catch {
@@ -201,12 +198,10 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                 "--port", String(port),
                 "-t", String(threads),
                 "--flash-attn",
-                "-ac", "512",
                 "-bo", "1",
                 "-bs", "1",
                 "-nf",
                 "-nt",
-                "-mc", "0",
                 "-sns"
             ]
             proc.standardOutput = FileHandle.nullDevice
@@ -290,7 +285,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         return cleaned
     }
 
-    private func transcribeViaCLI(wavData: Data, modelPath: String, languageCode: String, audioCtx: Int) async throws -> String {
+    private func transcribeViaCLI(wavData: Data, modelPath: String, languageCode: String) async throws -> String {
         guard let cliBin = LocalASRModelManager.findWhisperCLIBinary() else {
             throw LocalWhisperError.runtimeNotInstalled
         }
@@ -317,11 +312,9 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                     "-l", languageCode,
                     "-t", String(threads),
                     "--flash-attn",
-                    "-ac", String(audioCtx),
                     "-bo", "1",
                     "-bs", "1",
                     "-nf",
-                    "-mc", "0",
                     "-sns",
                     "--no-timestamps",
                     "-nt",

@@ -196,7 +196,7 @@ public final class FloatingHUDPanel: HUDPresenting {
 
         let currentGen = hideGeneration
         noticeDismissTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 650_000_000)
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
             guard let self = self, !Task.isCancelled, self.hideGeneration == currentGen else { return }
             self.hide(completion: nil)
         }
