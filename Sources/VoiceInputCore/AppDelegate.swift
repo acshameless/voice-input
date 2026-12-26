@@ -147,6 +147,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openSettings(pane: .history)
         }
 
+        menuBar.onCheckForUpdates = { [weak self] in
+            self?.runUpdateCheck()
+        }
+
         // Engine, language, and LLM toggles broadcast `.voiceInputSettingsDidChange`,
         // so MenuBar, Settings, permissions, and prewarm all stay synchronized via one observer.
         menuBar.onSelectHotkey = { [weak self] key in
@@ -273,6 +277,32 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             settingsWindowController = controller
         }
         settingsWindowController?.showWindowAndFocus(pane: pane)
+    }
+
+    private func runUpdateCheck() {
+        hudPanel.showTemporaryNotice(L10n.t("checking_updates"))
+        Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            let status = await UpdateChecker.shared.checkForUpdates()
+            switch status {
+            case .upToDate(let current):
+                self.hudPanel.showTemporarySuccess("\(L10n.t("up_to_date")) (v\(current))")
+            case .updateAvailable(let latest, let url, _):
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = "VoiceInput v\(latest) Available"
+                alert.informativeText = "Current version: v\(UpdateChecker.currentVersion). Open GitHub Releases to download?"
+                alert.addButton(withTitle: L10n.t("open_release"))
+                alert.addButton(withTitle: "Later")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    NSWorkspace.shared.open(url)
+                }
+            case .failed(let msg):
+                self.hudPanel.showTemporaryNotice("Update check failed: \(msg)")
+            default:
+                break
+            }
+        }
     }
 
     private func showAboutPanel() {

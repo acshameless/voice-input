@@ -21,6 +21,7 @@ public final class AppSettings {
 
     public enum Keys {
         public static let language = "VoiceInput.recognitionLanguage"
+        public static let uiLanguage = "VoiceInput.uiLanguage"
         public static let pushToTalkKey = "VoiceInput.pushToTalkKey"
         public static let asrEngine = "VoiceInput.asrEngine"
         public static let localWhisperModelID = "VoiceInput.localWhisperModelID"
@@ -61,6 +62,20 @@ public final class AppSettings {
         self.defaults = defaults
         self.secretStore = secretStore
         migrateLegacyAPIKeyIfNeeded()
+    }
+
+    public var uiLanguage: AppUILanguage {
+        get {
+            guard let raw = defaults.string(forKey: Keys.uiLanguage),
+                  let lang = AppUILanguage(rawValue: raw) else {
+                return AppUILanguage.defaultLanguage
+            }
+            return lang
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.uiLanguage)
+            notifySettingsChanged()
+        }
     }
 
     public var language: RecognitionLanguage {

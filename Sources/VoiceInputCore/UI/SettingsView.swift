@@ -88,7 +88,7 @@ public struct AtelierSettingsRootView: View {
                     Text("VoiceInput")
                         .font(.system(size: 16.5, weight: .bold, design: .serif))
                         .foregroundColor(ivory)
-                    Text("青竹传音符")
+                    Text(L10n.t("brand_sub", lang: vm.uiLanguage))
                         .font(.system(size: 10, weight: .medium))
                         .tracking(1.6)
                         .foregroundColor(goldBright.opacity(0.85))
@@ -155,7 +155,15 @@ public struct AtelierSettingsRootView: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(isSelected ? emeraldDeep : goldBright.opacity(0.9))
                     .frame(width: 18)
-                Text(tab.rawValue)
+                let tabTitle: String = {
+                    switch tab {
+                    case .speech: return L10n.t("tab_engine", lang: vm.uiLanguage)
+                    case .llm: return L10n.t("tab_ai", lang: vm.uiLanguage)
+                    case .history: return L10n.t("tab_inbox", lang: vm.uiLanguage)
+                    case .general: return L10n.t("tab_prefs", lang: vm.uiLanguage)
+                    }
+                }()
+                Text(tabTitle)
                     .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                     .foregroundColor(isSelected ? emeraldDeep : ivory.opacity(0.92))
                 Spacer()
@@ -205,14 +213,14 @@ public struct AtelierSettingsRootView: View {
     private var voiceEngineView: some View {
         VStack(alignment: .leading, spacing: 18) {
             sectionHeader(
-                eyebrow: "SPEECH RECOGNITION",
-                title: "Voice Engine",
-                subtitle: "Choose how your voice is transcribed: 100% On-Device, Cloud API, or a private LAN workstation."
+                eyebrow: L10n.t("engine_eyebrow", lang: vm.uiLanguage),
+                title: L10n.t("engine_title", lang: vm.uiLanguage),
+                subtitle: L10n.t("engine_sub", lang: vm.uiLanguage)
             )
 
             // Recognition Language Strip
             VStack(alignment: .leading, spacing: 8) {
-                eyebrowLabel("RECOGNITION LANGUAGE")
+                eyebrowLabel(L10n.t("rec_lang_eyebrow", lang: vm.uiLanguage))
                 HStack(spacing: 6) {
                     ForEach(RecognitionLanguage.allCases, id: \.rawValue) { lang in
                         let selected = (vm.language == lang)
@@ -249,11 +257,25 @@ public struct AtelierSettingsRootView: View {
                         }
                     } label: {
                         HStack {
+                            let catTitle: String = {
+                                switch category {
+                                case .onDevice: return L10n.t("cat_ondevice", lang: vm.uiLanguage)
+                                case .cloudAPI: return L10n.t("cat_cloud", lang: vm.uiLanguage)
+                                case .lanNode: return L10n.t("cat_lan", lang: vm.uiLanguage)
+                                }
+                            }()
+                            let catSub: String = {
+                                switch category {
+                                case .onDevice: return L10n.t("cat_ondevice_sub", lang: vm.uiLanguage)
+                                case .cloudAPI: return L10n.t("cat_cloud_sub", lang: vm.uiLanguage)
+                                case .lanNode: return L10n.t("cat_lan_sub", lang: vm.uiLanguage)
+                                }
+                            }()
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(category.title)
+                                Text(catTitle)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundColor(isSelected ? goldBright : .primary)
-                                Text(category.subtitle)
+                                Text(catSub)
                                     .font(.system(size: 10.5))
                                     .foregroundColor(isSelected ? ivory.opacity(0.72) : .secondary)
                             }
@@ -529,11 +551,11 @@ public struct AtelierSettingsRootView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 8) {
-                            Text("Private LAN ASR Workstation")
+                            Text(L10n.t("lan_title", lang: vm.uiLanguage))
                                 .font(.system(size: 15, weight: .semibold, design: .serif))
-                            tagPill("RFC1918 · Bonjour")
+                            tagPill("LAN · Bonjour")
                         }
-                        Text("Offload full-precision Whisper / FunASR to your home or office GPU server over local Wi-Fi.")
+                        Text(L10n.t("lan_sub", lang: vm.uiLanguage))
                             .font(.system(size: 11.5))
                             .foregroundColor(.secondary)
                     }
@@ -603,9 +625,9 @@ public struct AtelierSettingsRootView: View {
     private var aiAndCommandsView: some View {
         VStack(alignment: .leading, spacing: 18) {
             sectionHeader(
-                eyebrow: "INTELLIGENCE LAYER",
-                title: "AI Refinement & Voice Commands",
-                subtitle: "Fix mixed-language homophones conservatively, or highlight text + press Tab while speaking to rewrite in place."
+                eyebrow: L10n.t("ai_eyebrow", lang: vm.uiLanguage),
+                title: L10n.t("ai_title", lang: vm.uiLanguage),
+                subtitle: L10n.t("ai_sub", lang: vm.uiLanguage)
             )
 
             // Master Toggle Card
@@ -741,9 +763,9 @@ public struct AtelierSettingsRootView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .bottom) {
                 sectionHeader(
-                    eyebrow: "TRANSCRIPT INBOX & CLIPBOARD",
-                    title: "青竹传音箱",
-                    subtitle: "Compare Raw vs. Refined transcripts or restore any archived clipboard entry in 1 click."
+                    eyebrow: L10n.t("inbox_eyebrow", lang: vm.uiLanguage),
+                    title: L10n.t("inbox_title", lang: vm.uiLanguage),
+                    subtitle: L10n.t("inbox_sub", lang: vm.uiLanguage)
                 )
                 Spacer()
                 if vm.inboxSegment == 0 {
@@ -905,15 +927,15 @@ public struct AtelierSettingsRootView: View {
     private var preferencesView: some View {
         VStack(alignment: .leading, spacing: 18) {
             sectionHeader(
-                eyebrow: "PREFERENCES & PRIVACY",
-                title: "Preferences",
-                subtitle: "Configure your Push-to-Talk trigger, acoustic pipeline, on-device voice profile, and macOS permissions."
+                eyebrow: L10n.t("prefs_eyebrow", lang: vm.uiLanguage),
+                title: L10n.t("prefs_title", lang: vm.uiLanguage),
+                subtitle: L10n.t("prefs_sub", lang: vm.uiLanguage)
             )
 
             Picker("", selection: $vm.preferencesSegment) {
-                Text("Trigger & Audio").tag(0)
-                Text("Voice Profile").tag(1)
-                Text("Permissions").tag(2)
+                Text(L10n.t("seg_trigger", lang: vm.uiLanguage)).tag(0)
+                Text(L10n.t("seg_profile", lang: vm.uiLanguage)).tag(1)
+                Text(L10n.t("seg_perms", lang: vm.uiLanguage)).tag(2)
             }
             .pickerStyle(.segmented)
 
@@ -930,6 +952,25 @@ public struct AtelierSettingsRootView: View {
 
     private var triggerAndAudioPrefsView: some View {
         VStack(spacing: 14) {
+            // Unified App Interface Language
+            atelierCard(highlighted: false) {
+                HStack(spacing: 10) {
+                    Text(L10n.t("ui_lang_label", lang: vm.uiLanguage))
+                        .font(.system(size: 13, weight: .semibold))
+                    Spacer()
+                    Picker("", selection: Binding(
+                        get: { vm.uiLanguage },
+                        set: { vm.selectUILanguage($0) }
+                    )) {
+                        ForEach(AppUILanguage.allCases) { lang in
+                            Text(lang.displayName).tag(lang)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 150)
+                }
+            }
+
             atelierCard(highlighted: false) {
                 VStack(alignment: .leading, spacing: 10) {
                     eyebrowLabel("PUSH-TO-TALK HOTKEY")
@@ -967,19 +1008,13 @@ public struct AtelierSettingsRootView: View {
                     )
                     Divider()
                     prefToggle(
-                        title: "Smart Per-App Profiles (按应用智能策略)",
+                        title: "Smart Per-App Profiles",
                         subtitle: "Suppresses accidental Enter in Terminals, IDEs (VS Code / Cursor / Xcode), and Docs/Mail while keeping instant send in Chat apps.",
                         isOn: Binding(get: { vm.smartAppProfilesEnabled }, set: { vm.setSmartAppProfiles($0) })
                     )
                     Divider()
                     prefToggle(
-                        title: "Hardware Voice Isolation (系统级神经降噪 VoiceProcessingIO)",
-                        subtitle: "Uses macOS CoreAudio neural noise suppression & echo cancellation to filter keyboard clicks and background chatter.",
-                        isOn: Binding(get: { vm.voiceIsolationEnabled }, set: { vm.setVoiceIsolation($0) })
-                    )
-                    Divider()
-                    prefToggle(
-                        title: "Dual-Stage Live Preview (双阶段实时预览 → 最终精修)",
+                        title: "Dual-Stage Live Preview",
                         subtitle: "Streams provisional text in the capsule while recording with Whisper / Cloud / LAN, then commits the final transcript.",
                         isOn: Binding(get: { vm.provisionalPreviewEnabled }, set: { vm.setProvisionalPreview($0) })
                     )
@@ -1067,36 +1102,79 @@ public struct AtelierSettingsRootView: View {
     }
 
     private var permissionsPrefsView: some View {
-        atelierCard(highlighted: false) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    eyebrowLabel("MACOS PRIVACY PERMISSIONS")
-                    Spacer()
-                    Button("Refresh") { vm.refreshPermissions() }.controlSize(.small)
+        VStack(spacing: 14) {
+            atelierCard(highlighted: false) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack {
+                        eyebrowLabel("MACOS PRIVACY PERMISSIONS")
+                        Spacer()
+                        Button("Refresh") { vm.refreshPermissions() }.controlSize(.small)
+                    }
+                    permissionRow(
+                        title: "Accessibility",
+                        subtitle: "Required for global Push-to-Talk hotkey, Cmd+V paste, and Command Mode selection reading.",
+                        granted: vm.axGranted,
+                        anchor: "Privacy_Accessibility",
+                        promptAX: true
+                    )
+                    Divider()
+                    permissionRow(
+                        title: "Microphone",
+                        subtitle: "Required to capture your voice while holding the hotkey.",
+                        granted: vm.micGranted,
+                        anchor: "Privacy_Microphone",
+                        promptAX: false
+                    )
+                    Divider()
+                    permissionRow(
+                        title: "Speech Recognition",
+                        subtitle: "Used for Apple Speech and Dual-Stage Live Provisional Preview.",
+                        granted: vm.speechGranted,
+                        anchor: "Privacy_SpeechRecognition",
+                        promptAX: false
+                    )
                 }
-                permissionRow(
-                    title: "Accessibility",
-                    subtitle: "Required for global Push-to-Talk hotkey, Cmd+V paste, and Command Mode selection reading.",
-                    granted: vm.axGranted,
-                    anchor: "Privacy_Accessibility",
-                    promptAX: true
-                )
-                Divider()
-                permissionRow(
-                    title: "Microphone",
-                    subtitle: "Required to capture your voice while holding the hotkey.",
-                    granted: vm.micGranted,
-                    anchor: "Privacy_Microphone",
-                    promptAX: false
-                )
-                Divider()
-                permissionRow(
-                    title: "Speech Recognition",
-                    subtitle: "Used for Apple Speech and Dual-Stage Live Provisional Preview.",
-                    granted: vm.speechGranted,
-                    anchor: "Privacy_SpeechRecognition",
-                    promptAX: false
-                )
+            }
+
+            // Software Update Checker Card
+            atelierCard(highlighted: false) {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text("VoiceInput v\(UpdateChecker.currentVersion)")
+                                .font(.system(size: 13.5, weight: .semibold))
+                            tagPill("GitHub Releases")
+                        }
+                        switch vm.updateStatus {
+                        case .idle:
+                            Text("Check GitHub Releases for the latest macOS & Windows updates.")
+                                .font(.system(size: 11)).foregroundColor(.secondary)
+                        case .checking:
+                            Text(L10n.t("checking_updates", lang: vm.uiLanguage))
+                                .font(.system(size: 11)).foregroundColor(.secondary)
+                        case .upToDate(let v):
+                            Text("\(L10n.t("up_to_date", lang: vm.uiLanguage)) (v\(v))")
+                                .font(.system(size: 11)).foregroundColor(statusGreen)
+                        case .updateAvailable(let latest, _, _):
+                            Text("New version v\(latest) available!")
+                                .font(.system(size: 11, weight: .medium)).foregroundColor(goldAccent)
+                        case .failed(let msg):
+                            Text(msg).font(.system(size: 11)).foregroundColor(.red)
+                        }
+                    }
+                    Spacer()
+                    if case .updateAvailable(_, let url, _) = vm.updateStatus {
+                        primaryButton(L10n.t("open_release", lang: vm.uiLanguage)) {
+                            vm.openUpdateRelease(url)
+                        }
+                    } else {
+                        Button(L10n.t("check_updates_btn", lang: vm.uiLanguage)) {
+                            vm.checkForUpdates()
+                        }
+                        .controlSize(.small)
+                        .disabled(vm.updateStatus == .checking)
+                    }
+                }
             }
         }
     }

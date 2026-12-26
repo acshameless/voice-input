@@ -50,10 +50,12 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var preferencesSegment: Int = 0 // 0 = Trigger & Audio, 1 = Voice Profile, 2 = Permissions
 
     // Shared settings state
+    @Published public var uiLanguage: AppUILanguage = .defaultLanguage
     @Published public var activeEngine: ASREngine = .appleSpeech
     @Published public var language: RecognitionLanguage = .auto
     @Published public var hotkey: PushToTalkKey = .fn
     @Published public var downloadSource: ModelDownloadSource = .defaultSource
+    @Published public var updateStatus: UpdateCheckStatus = .idle
 
     // Local Whisper state (supports all 3 curated on-device models)
     @Published public var selectedLocalModelID: String = AppSettings.defaultLocalWhisperModelID
@@ -220,6 +222,7 @@ public final class SettingsViewModel: ObservableObject {
     }
 
     public func reloadFromSettings() {
+        uiLanguage = settings.uiLanguage
         activeEngine = settings.asrEngine
         language = settings.language
         hotkey = settings.pushToTalkKey
@@ -335,6 +338,25 @@ public final class SettingsViewModel: ObservableObject {
         historyRecords = historyStore.records
     }
 
+    public func selectUILanguage(_ lang: AppUILanguage) {
+        uiLanguage = lang
+        settings.uiLanguage = lang
+        onSettingsChanged?()
+    }
+
+    public func checkForUpdates() {
+        guard updateStatus != .checking else { return }
+        updateStatus = .checking
+        Task { @MainActor [weak self] in
+            let result = await UpdateChecker.shared.checkForUpdates()
+            self?.updateStatus = result
+        }
+    }
+
+    public func openUpdateRelease(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
     private func refreshInstalledLocalModels() {
         installedLocalModelIDs = Set(localModelCatalog.filter { modelManager.isInstalled($0) }.map(\.id))
     }
@@ -416,6 +438,7 @@ public final class SettingsViewModel: ObservableObject {
     }
 
     public func syncExternalChanges() {
+        uiLanguage = settings.uiLanguage
         activeEngine = settings.asrEngine
         language = settings.language
         hotkey = settings.pushToTalkKey

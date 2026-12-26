@@ -18,6 +18,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public var onOpenLLMSettings: (() -> Void)?
     public var onOpenASRSettings: (() -> Void)?
     public var onOpenInbox: (() -> Void)?
+    public var onCheckForUpdates: (() -> Void)?
     public var onOpenAccessibilitySettings: (() -> Void)?
     public var onOpenMicrophoneSettings: (() -> Void)?
     public var onOpenSpeechSettings: (() -> Void)?
@@ -36,9 +37,16 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission…", action: #selector(handleOpenSpeech), keyEquivalent: "")
 
     private var languageMenuItems: [RecognitionLanguage: NSMenuItem] = [:]
-    private let llmEnableItem = NSMenuItem(title: "AI Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
-    private let recentSubmenu = NSMenu(title: "Recent Dictations")
+    private let languageParent = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let llmEnableItem = NSMenuItem(title: "", action: #selector(handleToggleLLM), keyEquivalent: "")
+    private let inboxParent = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let recentSubmenu = NSMenu(title: "Inbox")
+    private let settingsItem = NSMenuItem(title: "", action: #selector(handleOpenASRSettings), keyEquivalent: ",")
+    private let checkUpdatesItem = NSMenuItem(title: "", action: #selector(handleCheckForUpdates), keyEquivalent: "")
+    private let aboutItem = NSMenuItem(title: "", action: #selector(handleOpenAbout), keyEquivalent: "")
+    private let quitItem = NSMenuItem(title: "", action: #selector(handleQuit), keyEquivalent: "q")
     private var historyObserver: NSObjectProtocol?
+    private var clipboardObserver: NSObjectProtocol?
 
     private var currentStatus: Status = .idle
     private var missingAccessibility = false
@@ -74,6 +82,15 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 self?.rebuildRecentMenu()
             }
         }
+        clipboardObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputClipboardHistoryDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.rebuildRecentMenu()
+            }
+        }
         rebuildRecentMenu()
     }
 
@@ -82,6 +99,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = historyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = clipboardObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -123,8 +143,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        // 1. Language switcher
-        let languageParent = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
+        // 1. Recognition Language switcher
         languageParent.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
         let languageSubmenu = NSMenu(title: "Language")
         languageSubmenu.autoenablesItems = false
@@ -143,33 +162,28 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         llmEnableItem.target = self
         menu.addItem(llmEnableItem)
 
-        // 3. Recent Dictations (1-click copy)
-        let recentParent = NSMenuItem(title: "Recent Dictations", action: nil, keyEquivalent: "")
-        recentParent.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
-        recentParent.submenu = recentSubmenu
-        menu.addItem(recentParent)
+        // 3. Direct Transcript Inbox & Clipboard submenu (click any item to copy immediately!)
+        inboxParent.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
+        inboxParent.submenu = recentSubmenu
+        menu.addItem(inboxParent)
 
         menu.addItem(.separator())
 
-        // 4. First-class Inbox & Settings entries
-        let inboxItem = NSMenuItem(title: "青竹传音箱 · Inbox & Clipboard…", action: #selector(handleOpenInbox), keyEquivalent: "h")
-        inboxItem.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
-        inboxItem.target = self
-        menu.addItem(inboxItem)
-
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenASRSettings), keyEquivalent: ",")
+        // 4. Settings & Update Check
         settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        checkUpdatesItem.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
+        checkUpdatesItem.target = self
+        menu.addItem(checkUpdatesItem)
+
         menu.addItem(.separator())
 
-        let aboutItem = NSMenuItem(title: "About VoiceInput", action: #selector(handleOpenAbout), keyEquivalent: "")
         aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
         aboutItem.target = self
         menu.addItem(aboutItem)
 
-        let quitItem = NSMenuItem(title: "Quit VoiceInput", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         quitItem.target = self
         menu.addItem(quitItem)
@@ -208,12 +222,17 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             item.isEnabled = !lockControls
         }
 
+        let lang = settings.uiLanguage
+        languageParent.title = L10n.t("menu_rec_lang", lang: lang)
+        inboxParent.title = L10n.t("menu_inbox", lang: lang)
+        settingsItem.title = L10n.t("menu_settings", lang: lang)
+        checkUpdatesItem.title = L10n.t("menu_check_updates", lang: lang)
+        aboutItem.title = L10n.t("menu_about", lang: lang)
+        quitItem.title = L10n.t("menu_quit", lang: lang)
+
         llmEnableItem.state = settings.llmEnabled ? .on : .off
-        if settings.llmEnabled && !settings.isLLMConfigured {
-            llmEnableItem.title = "AI Refinement (Not Configured)"
-        } else {
-            llmEnableItem.title = "AI Refinement"
-        }
+        llmEnableItem.title = L10n.t("menu_ai_refine", lang: lang)
+        rebuildRecentMenu()
 
         accessibilityItem.isHidden = !missingAccessibility
         microphoneItem.isHidden = !missingMicrophone
@@ -313,6 +332,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         onOpenInbox?()
     }
 
+    @objc private func handleCheckForUpdates() {
+        onCheckForUpdates?()
+    }
+
     @objc private func handleSelectLanguage(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
               let lang = RecognitionLanguage(rawValue: raw) else { return }
@@ -350,23 +373,41 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     private func rebuildRecentMenu() {
         recentSubmenu.removeAllItems()
-        let recent = Array(DictationHistoryStore.shared.records.prefix(5))
+        let uiLang = settings.uiLanguage
+        let recent = Array(DictationHistoryStore.shared.records.prefix(12))
         if recent.isEmpty {
-            let empty = NSMenuItem(title: "No dictations yet", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L10n.t("menu_empty", lang: uiLang), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             recentSubmenu.addItem(empty)
-            return
+        } else {
+            for record in recent {
+                let snippet = record.text.count > 44 ? String(record.text.prefix(44)) + "…" : record.text
+                let item = NSMenuItem(title: snippet, action: #selector(handleCopyRecent(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = record.text
+                item.toolTip = "\(record.engineLabel) · \(record.latencyMs) ms"
+                recentSubmenu.addItem(item)
+            }
         }
-        for record in recent {
-            let snippet = record.text.count > 42 ? String(record.text.prefix(42)) + "…" : record.text
-            let item = NSMenuItem(title: snippet, action: #selector(handleCopyRecent(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = record.text
-            item.toolTip = "Click to copy (\(record.engineLabel), \(record.latencyMs) ms)"
-            recentSubmenu.addItem(item)
+
+        let clipItems = Array(ClipboardHistoryStore.shared.records.prefix(8))
+        if !clipItems.isEmpty {
+            recentSubmenu.addItem(.separator())
+            let header = NSMenuItem(title: L10n.t("menu_clipboard_header", lang: uiLang), action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            recentSubmenu.addItem(header)
+            for clip in clipItems {
+                let snippet = clip.text.count > 44 ? String(clip.text.prefix(44)) + "…" : clip.text
+                let item = NSMenuItem(title: snippet, action: #selector(handleCopyRecent(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = clip.text
+                item.toolTip = clip.sourceLabel
+                recentSubmenu.addItem(item)
+            }
         }
+
         recentSubmenu.addItem(.separator())
-        let openInbox = NSMenuItem(title: "Open 青竹传音箱…", action: #selector(handleOpenInbox), keyEquivalent: "")
+        let openInbox = NSMenuItem(title: L10n.t("menu_open_inbox", lang: uiLang), action: #selector(handleOpenInbox), keyEquivalent: "")
         openInbox.target = self
         recentSubmenu.addItem(openInbox)
     }

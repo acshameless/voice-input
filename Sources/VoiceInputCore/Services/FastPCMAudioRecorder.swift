@@ -107,10 +107,9 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
             if engine.isRunning { engine.stop() }
 
             let inputNode = engine.inputNode
-            // Only toggle VoiceProcessingIO when explicitly opted-in (default off to avoid 3ch aggregate device stall)
-            if AppSettings.shared.voiceIsolationEnabled && !inputNode.isVoiceProcessingEnabled {
-                try? inputNode.setVoiceProcessingEnabled(true)
-            } else if !AppSettings.shared.voiceIsolationEnabled && inputNode.isVoiceProcessingEnabled {
+            // Ensure standard non-aggregate HAL capture (macOS VoiceProcessingIO creates a 3ch aggregate
+            // device on Mac mini / external mics that breaks mono AVAudioConverter capture).
+            if inputNode.isVoiceProcessingEnabled {
                 try? inputNode.setVoiceProcessingEnabled(false)
             }
 
