@@ -28,9 +28,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     private let statusMenuItem = NSMenuItem(title: "Hold Fn to Dictate", action: nil, keyEquivalent: "")
     private let noticeMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let accessibilityItem = NSMenuItem(title: "Grant Accessibility Permission...", action: #selector(handleOpenAccessibility), keyEquivalent: "")
-    private let microphoneItem = NSMenuItem(title: "Grant Microphone Permission...", action: #selector(handleOpenMicrophone), keyEquivalent: "")
-    private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission...", action: #selector(handleOpenSpeech), keyEquivalent: "")
+    private let accessibilityItem = NSMenuItem(title: "Grant Accessibility Permission…", action: #selector(handleOpenAccessibility), keyEquivalent: "")
+    private let microphoneItem = NSMenuItem(title: "Grant Microphone Permission…", action: #selector(handleOpenMicrophone), keyEquivalent: "")
+    private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission…", action: #selector(handleOpenSpeech), keyEquivalent: "")
 
     private var languageMenuItems: [RecognitionLanguage: NSMenuItem] = [:]
     private var hotkeyMenuItems: [PushToTalkKey: NSMenuItem] = [:]
@@ -87,6 +87,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         // Language submenu
         let languageParent = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
+        languageParent.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
         let languageSubmenu = NSMenu(title: "Language")
         languageSubmenu.autoenablesItems = false
         for lang in RecognitionLanguage.allCases {
@@ -101,6 +102,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         // Push-to-Talk Hotkey submenu
         let hotkeyParent = NSMenuItem(title: "Push-to-Talk Key", action: nil, keyEquivalent: "")
+        hotkeyParent.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
         let hotkeySubmenu = NSMenu(title: "Push-to-Talk Key")
         hotkeySubmenu.autoenablesItems = false
         for key in PushToTalkKey.allCases {
@@ -115,26 +117,36 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         // LLM Refinement submenu
         let llmParent = NSMenuItem(title: "LLM Refinement", action: nil, keyEquivalent: "")
+        llmParent.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         let llmSubmenu = NSMenu(title: "LLM Refinement")
 
         llmEnableItem.target = self
         llmSubmenu.addItem(llmEnableItem)
         llmSubmenu.addItem(.separator())
 
-        let llmSettingsItem = NSMenuItem(title: "Settings...", action: #selector(handleOpenLLMSettings), keyEquivalent: ",")
-        llmSettingsItem.target = self
-        llmSubmenu.addItem(llmSettingsItem)
+        let llmSettingsSubItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenLLMSettings), keyEquivalent: "")
+        llmSettingsSubItem.target = self
+        llmSubmenu.addItem(llmSettingsSubItem)
 
         llmParent.submenu = llmSubmenu
         menu.addItem(llmParent)
 
         menu.addItem(.separator())
 
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenLLMSettings), keyEquivalent: ",")
+        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
         let aboutItem = NSMenuItem(title: "About VoiceInput", action: #selector(handleOpenAbout), keyEquivalent: "")
+        aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
         aboutItem.target = self
         menu.addItem(aboutItem)
 
+        menu.addItem(.separator())
+
         let quitItem = NSMenuItem(title: "Quit VoiceInput", action: #selector(handleQuit), keyEquivalent: "q")
+        quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)
         quitItem.target = self
         menu.addItem(quitItem)
     }
@@ -200,11 +212,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         case .idle:
             statusMenuItem.title = "Hold \(activeHotkey.shortLabel) to Dictate • \(activeLang.shortLabel)"
         case .recording(let sessionLang):
-            statusMenuItem.title = "Recording... (\(sessionLang.shortLabel))"
+            statusMenuItem.title = "Recording… (\(sessionLang.shortLabel))"
         case .stopping:
-            statusMenuItem.title = "Finalizing..."
+            statusMenuItem.title = "Finalizing…"
         case .refining:
-            statusMenuItem.title = "Refining with LLM..."
+            statusMenuItem.title = "Refining with LLM…"
         case .missingPermission(let detail):
             statusMenuItem.title = detail
         }

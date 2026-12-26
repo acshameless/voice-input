@@ -59,6 +59,8 @@ public final class WaveformView: NSView {
     private let minBarHeight: CGFloat = 5.0
     private let maxBarHeight: CGFloat = 30.0
 
+    private var currentAlpha: CGFloat = 0.92
+
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         setupLayers()
@@ -73,6 +75,11 @@ public final class WaveformView: NSView {
         Self.preferredSize
     }
 
+    public override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBarColors(alpha: currentAlpha)
+    }
+
     private func setupLayers() {
         wantsLayer = true
         layer?.masksToBounds = false
@@ -82,7 +89,6 @@ public final class WaveformView: NSView {
 
         for i in 0..<barCount {
             let bar = CALayer()
-            bar.backgroundColor = NSColor.white.withAlphaComponent(0.95).cgColor
             bar.cornerRadius = barWidth / 2.0
             let x = startX + CGFloat(i) * (barWidth + barSpacing)
             let y = (Self.preferredSize.height - minBarHeight) / 2.0
@@ -90,6 +96,7 @@ public final class WaveformView: NSView {
             layer?.addSublayer(bar)
             barLayers.append(bar)
         }
+        updateBarColors(alpha: currentAlpha)
     }
 
     public func startAnimating() {
@@ -140,7 +147,12 @@ public final class WaveformView: NSView {
             applyBarHeights(heights)
 
         case .refining:
-            // Gentle calm wave while waiting for LLM refinement
+            // Respect Reduce Motion: hold calm static center-high silhouette when reduced motion is enabled
+            if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+                let heights = WaveformEnvelope.barWeights.map { minBarHeight + CGFloat($0) * 10.0 }
+                applyBarHeights(heights)
+                return
+            }
             refiningPhase += 0.09
             let heights: [CGFloat] = (0..<barCount).map { idx in
                 let wave = 0.5 + 0.5 * sin(refiningPhase - Double(idx) * 0.65)
@@ -162,11 +174,15 @@ public final class WaveformView: NSView {
     }
 
     private func updateBarColors(alpha: CGFloat) {
+        currentAlpha = alpha
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let color = NSColor.white.withAlphaComponent(alpha).cgColor
+        var resolvedColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            resolvedColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
+        }
         for bar in barLayers {
-            bar.backgroundColor = color
+            bar.backgroundColor = resolvedColor
         }
         CATransaction.commit()
     }

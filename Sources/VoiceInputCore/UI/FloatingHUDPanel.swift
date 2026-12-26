@@ -128,13 +128,17 @@ public final class FloatingHUDPanel: HUDPresenting {
         self.textLabel = textLabel
     }
 
-    public func showRecording(placeholder: String = "Listening...") {
+    public func showRecording(placeholder: String = "Listening…") {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
         hideGeneration += 1
         currentTextWidth = Self.minTextWidth
         textLabel.stringValue = placeholder
         textLabel.textColor = NSColor.secondaryLabelColor
+
+        applyAccessibilityMaterialIfNeeded()
+        panel.setAccessibilityRole(.popover)
+        panel.setAccessibilityLabel("VoiceInput Dictation Status")
 
         let targetFrame = centeredFrame(forTextWidth: Self.minTextWidth)
         panel.setFrame(targetFrame, display: true)
@@ -152,9 +156,9 @@ public final class FloatingHUDPanel: HUDPresenting {
     public func updateTranscript(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
-            textLabel.stringValue = "Listening..."
+            textLabel.stringValue = "Listening…"
             textLabel.textColor = NSColor.secondaryLabelColor
-            animateWidthIfNeeded(for: "Listening...")
+            animateWidthIfNeeded(for: "Listening…")
         } else {
             textLabel.stringValue = trimmed
             textLabel.textColor = NSColor.labelColor
@@ -167,9 +171,9 @@ public final class FloatingHUDPanel: HUDPresenting {
         noticeDismissTask = nil
         setStatusDot(color: .systemBlue, pulsing: true)
         waveformView.setMode(.refining)
-        textLabel.stringValue = "Refining..."
+        textLabel.stringValue = "Refining…"
         textLabel.textColor = NSColor.secondaryLabelColor
-        animateWidthIfNeeded(for: "Refining...")
+        animateWidthIfNeeded(for: "Refining…")
     }
 
     public func showTemporarySuccess(_ message: String) {
@@ -255,24 +259,26 @@ public final class FloatingHUDPanel: HUDPresenting {
             return
         }
 
-        // Capture live presentation transform so interrupting an active entry spring doesn't snap
-        let currentTransform = layer.presentation()?.transform ?? layer.transform
-        layer.removeAllAnimations()
-        layer.transform = currentTransform
+        // Respect macOS Reduce Motion: use brief crossfade without scale jump
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if !reduceMotion {
+            let currentTransform = layer.presentation()?.transform ?? layer.transform
+            layer.removeAllAnimations()
+            layer.transform = currentTransform
 
-        // 0.22s exit scale + fade animation from visual center; keep waveform running until faded out
-        let endTransform = centeredScaleTransform(scale: 0.88, for: layer)
-        let scaleOut = CABasicAnimation(keyPath: "transform")
-        scaleOut.fromValue = NSValue(caTransform3D: currentTransform)
-        scaleOut.toValue = NSValue(caTransform3D: endTransform)
-        scaleOut.duration = Self.exitDuration
-        scaleOut.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        scaleOut.fillMode = .forwards
-        scaleOut.isRemovedOnCompletion = false
-        layer.add(scaleOut, forKey: "hudExitScale")
+            let endTransform = centeredScaleTransform(scale: 0.88, for: layer)
+            let scaleOut = CABasicAnimation(keyPath: "transform")
+            scaleOut.fromValue = NSValue(caTransform3D: currentTransform)
+            scaleOut.toValue = NSValue(caTransform3D: endTransform)
+            scaleOut.duration = Self.exitDuration
+            scaleOut.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            scaleOut.fillMode = .forwards
+            scaleOut.isRemovedOnCompletion = false
+            layer.add(scaleOut, forKey: "hudExitScale")
+        }
 
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = Self.exitDuration
+            context.duration = reduceMotion ? 0.12 : Self.exitDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             panel.animator().alphaValue = 0.0
         }, completionHandler: { [weak self] in
@@ -299,6 +305,7 @@ public final class FloatingHUDPanel: HUDPresenting {
 
     private func presentWithSpringAnimation() {
         flushHideCompletions()
+        applyAccessibilityMaterialIfNeeded()
         guard let layer = effectView.layer else {
             panel.alphaValue = 1.0
             panel.orderFrontRegardless()
@@ -306,12 +313,24 @@ public final class FloatingHUDPanel: HUDPresenting {
             return
         }
 
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         layer.removeAllAnimations()
-        let startTransform = centeredScaleTransform(scale: 0.86, for: layer)
-        layer.transform = startTransform
         panel.alphaValue = 0.0
         panel.orderFrontRegardless()
         displayState = .showing
+
+        if reduceMotion {
+            layer.transform = CATransform3DIdentity
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.12
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().alphaValue = 1.0
+            }
+            return
+        }
+
+        let startTransform = centeredScaleTransform(scale: 0.86, for: layer)
+        layer.transform = startTransform
 
         let spring = CASpringAnimation(keyPath: "transform")
         spring.fromValue = NSValue(caTransform3D: startTransform)
@@ -331,6 +350,21 @@ public final class FloatingHUDPanel: HUDPresenting {
             context.duration = Self.entryDuration * 0.65
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1.0
+        }
+    }
+
+    private func applyAccessibilityMaterialIfNeeded() {
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        if reduceTransparency {
+            effectView.state = .inactive
+            effectView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            effectView.layer?.borderColor = NSColor.separatorColor.cgColor
+            effectView.layer?.borderWidth = 1.0
+        } else {
+            effectView.state = .active
+            effectView.layer?.backgroundColor = nil
+            effectView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.16).cgColor
+            effectView.layer?.borderWidth = 0.75
         }
     }
 
@@ -365,7 +399,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         dotLayer.shadowColor = color.cgColor
         dotLayer.opacity = 1.0
 
-        if pulsing {
+        if pulsing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             let pulse = CABasicAnimation(keyPath: "opacity")
             pulse.fromValue = 1.0
             pulse.toValue = 0.30

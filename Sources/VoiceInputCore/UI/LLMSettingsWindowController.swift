@@ -49,7 +49,7 @@ public enum LLMProviderPreset: Int, CaseIterable {
     }
 }
 
-/// Custom NSWindow subclass that ensures reliable Cmd+A/C/V/X/Z handling in LSUIElement apps.
+/// Custom NSWindow subclass that ensures reliable Cmd+A/C/V/X/Z/W handling in LSUIElement apps.
 private final class EditableSettingsWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -80,6 +80,7 @@ private final class EditableSettingsWindow: NSWindow {
     }
 }
 
+/// Native macOS Settings window following Apple HIG (Settings, Toggles › Switches, Grouped Form).
 @MainActor
 public final class LLMSettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate, NSComboBoxDelegate {
     public var onSettingsSaved: (() -> Void)?
@@ -87,6 +88,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private let settings: AppSettings
     private let refiner: LLMRefining
 
+    private let enableSwitch = NSSwitch()
     private let presetPopup = NSPopUpButton()
     private let baseURLField = NSTextField()
     private let secureAPIKeyField = NSSecureTextField()
@@ -94,7 +96,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private let revealKeyButton = NSButton()
     private let clearKeyButton = NSButton()
     private let modelComboBox = NSComboBox()
-    private let enableCheckbox = NSButton(checkboxWithTitle: "Enable LLM Refinement", target: nil, action: nil)
+    private let progressSpinner = NSProgressIndicator()
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let testButton = NSButton()
     private let saveButton = NSButton()
@@ -108,12 +110,12 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         self.refiner = refiner
 
         let window = EditableSettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 382),
+            contentRect: NSRect(x: 0, y: 0, width: 536, height: 374),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
-        window.title = "LLM Refinement Settings"
+        window.title = "VoiceInput Settings"
         window.isReleasedWhenClosed = false
         window.level = .floating
         window.center()
@@ -139,9 +141,12 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
 
-        // Focus API Key field if empty so user can immediately Cmd+V; otherwise focus Base URL
         let targetField: NSView = currentAPIKeyValue.isEmpty ? activeAPIKeyField : baseURLField
         window?.makeFirstResponder(targetField)
+    }
+
+    public func syncEnabledState() {
+        enableSwitch.state = settings.llmEnabled ? .on : .off
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -190,6 +195,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
 
+        // Header: App Icon + Title + Subtitle + Master NSSwitch (Apple HIG: Switches for primary feature toggles)
         let iconView = NSImageView()
         iconView.image = NSApp.applicationIconImage
         iconView.imageScaling = .scaleProportionallyUpOrDown
@@ -197,22 +203,30 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         let headerTitle = NSTextField(labelWithString: "LLM Refinement")
         headerTitle.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
-        let headerSubtitle = NSTextField(labelWithString: "Choose a preset or enter any OpenAI-compatible endpoint (HTTPS or localhost).")
-        headerSubtitle.font = NSFont.systemFont(ofSize: 11.5)
+        let headerSubtitle = NSTextField(labelWithString: "Fix speech recognition typos using any OpenAI-compatible API.")
+        headerSubtitle.font = NSFont.systemFont(ofSize: 12)
         headerSubtitle.textColor = .secondaryLabelColor
 
-        let divider = NSBox()
-        divider.boxType = .separator
+        enableSwitch.controlSize = .regular
+        enableSwitch.target = self
+        enableSwitch.action = #selector(handleToggleEnableSwitch)
+        enableSwitch.setAccessibilityLabel("Enable LLM Refinement")
 
-        let presetLabel = makeLabel("Provider:")
+        // Native macOS System Settings Grouped Form Box
+        let formCard = NSBox()
+        formCard.boxType = .custom
+        formCard.cornerRadius = 10
+        formCard.borderWidth = 0.75
+        formCard.borderColor = NSColor.separatorColor
+        formCard.fillColor = NSColor.controlBackgroundColor
+        formCard.contentViewMargins = .zero
+
+        let presetLabel = makeRowLabel("Provider")
         presetPopup.addItems(withTitles: LLMProviderPreset.allCases.map(\.title))
         presetPopup.target = self
         presetPopup.action = #selector(handlePresetChanged)
 
-        let baseURLLabel = makeLabel("API Base URL:")
-        let apiKeyLabel = makeLabel("API Key:")
-        let modelLabel = makeLabel("Model:")
-
+        let baseURLLabel = makeRowLabel("API Base URL")
         baseURLField.placeholderString = AppSettings.defaultBaseURL
         baseURLField.usesSingleLineMode = true
         baseURLField.lineBreakMode = .byTruncatingTail
@@ -220,13 +234,14 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         baseURLField.isSelectable = true
         baseURLField.delegate = self
 
-        secureAPIKeyField.placeholderString = "sk-... (paste your API key)"
+        let apiKeyLabel = makeRowLabel("API Key")
+        secureAPIKeyField.placeholderString = "Paste API Key"
         secureAPIKeyField.usesSingleLineMode = true
         secureAPIKeyField.isEditable = true
         secureAPIKeyField.isSelectable = true
         secureAPIKeyField.delegate = self
 
-        visibleAPIKeyField.placeholderString = "sk-... (paste your API key)"
+        visibleAPIKeyField.placeholderString = "Paste API Key"
         visibleAPIKeyField.usesSingleLineMode = true
         visibleAPIKeyField.lineBreakMode = .byTruncatingTail
         visibleAPIKeyField.isEditable = true
@@ -237,6 +252,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         revealKeyButton.bezelStyle = .rounded
         revealKeyButton.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "Show API Key")
         revealKeyButton.toolTip = "Show or hide API Key"
+        revealKeyButton.setAccessibilityLabel("Show API Key")
         revealKeyButton.target = self
         revealKeyButton.action = #selector(handleToggleRevealKey)
 
@@ -246,6 +262,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         clearKeyButton.target = self
         clearKeyButton.action = #selector(handleClearKey)
 
+        let modelLabel = makeRowLabel("Model")
         modelComboBox.placeholderString = AppSettings.defaultModel
         modelComboBox.usesDataSource = false
         modelComboBox.completes = true
@@ -253,9 +270,26 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         modelComboBox.isSelectable = true
         modelComboBox.delegate = self
 
-        enableCheckbox.font = NSFont.systemFont(ofSize: 12.5)
-        enableCheckbox.target = self
-        enableCheckbox.action = #selector(handleToggleEnableCheckbox)
+        let sep1 = makeRowSeparator()
+        let sep2 = makeRowSeparator()
+        let sep3 = makeRowSeparator()
+
+        guard let cardContent = formCard.contentView else { return }
+        let cardViews: [NSView] = [
+            presetLabel, presetPopup, sep1,
+            baseURLLabel, baseURLField, sep2,
+            apiKeyLabel, secureAPIKeyField, visibleAPIKeyField, revealKeyButton, clearKeyButton, sep3,
+            modelLabel, modelComboBox
+        ]
+        cardViews.forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            cardContent.addSubview($0)
+        }
+
+        // Footer: Spinner + Status Label + Action Buttons
+        progressSpinner.style = .spinning
+        progressSpinner.controlSize = .small
+        progressSpinner.isDisplayedWhenStopped = false
 
         statusLabel.font = NSFont.systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
@@ -263,7 +297,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         statusLabel.lineBreakMode = .byWordWrapping
         statusLabel.isSelectable = true
 
-        testButton.title = "Test"
+        testButton.title = "Test Connection"
         testButton.bezelStyle = .rounded
         testButton.target = self
         testButton.action = #selector(handleTest)
@@ -274,47 +308,55 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         saveButton.target = self
         saveButton.action = #selector(handleSave)
 
-        let views: [NSView] = [
-            iconView, headerTitle, headerSubtitle, divider,
-            presetLabel, presetPopup,
-            baseURLLabel, baseURLField,
-            apiKeyLabel, secureAPIKeyField, visibleAPIKeyField, revealKeyButton, clearKeyButton,
-            modelLabel, modelComboBox,
-            enableCheckbox,
-            statusLabel, testButton, saveButton
+        let rootViews: [NSView] = [
+            iconView, headerTitle, headerSubtitle, enableSwitch,
+            formCard,
+            progressSpinner, statusLabel, testButton, saveButton
         ]
-        views.forEach {
+        rootViews.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview($0)
         }
 
         NSLayoutConstraint.activate([
-            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 16),
+            // Header
+            iconView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 18),
             iconView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
             iconView.widthAnchor.constraint(equalToConstant: 36),
             iconView.heightAnchor.constraint(equalToConstant: 36),
 
+            enableSwitch.centerYAnchor.constraint(equalTo: iconView.centerYAnchor),
+            enableSwitch.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+
             headerTitle.topAnchor.constraint(equalTo: iconView.topAnchor, constant: 1),
             headerTitle.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 12),
-            headerTitle.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            headerTitle.trailingAnchor.constraint(lessThanOrEqualTo: enableSwitch.leadingAnchor, constant: -12),
 
             headerSubtitle.topAnchor.constraint(equalTo: headerTitle.bottomAnchor, constant: 2),
             headerSubtitle.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
-            headerSubtitle.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
+            headerSubtitle.trailingAnchor.constraint(lessThanOrEqualTo: enableSwitch.leadingAnchor, constant: -12),
 
-            divider.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 14),
-            divider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-            divider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            // Grouped Form Card
+            formCard.topAnchor.constraint(equalTo: iconView.bottomAnchor, constant: 18),
+            formCard.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            formCard.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
 
-            presetLabel.topAnchor.constraint(equalTo: divider.bottomAnchor, constant: 18),
-            presetLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            // Row 1: Provider
+            presetLabel.topAnchor.constraint(equalTo: cardContent.topAnchor, constant: 15),
+            presetLabel.leadingAnchor.constraint(equalTo: cardContent.leadingAnchor, constant: 14),
             presetLabel.widthAnchor.constraint(equalToConstant: 96),
 
             presetPopup.centerYAnchor.constraint(equalTo: presetLabel.centerYAnchor),
-            presetPopup.leadingAnchor.constraint(equalTo: presetLabel.trailingAnchor, constant: 10),
-            presetPopup.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            presetPopup.leadingAnchor.constraint(equalTo: presetLabel.trailingAnchor, constant: 12),
+            presetPopup.trailingAnchor.constraint(equalTo: cardContent.trailingAnchor, constant: -14),
 
-            baseURLLabel.topAnchor.constraint(equalTo: presetLabel.bottomAnchor, constant: 20),
+            sep1.topAnchor.constraint(equalTo: presetLabel.bottomAnchor, constant: 14),
+            sep1.leadingAnchor.constraint(equalTo: cardContent.leadingAnchor, constant: 14),
+            sep1.trailingAnchor.constraint(equalTo: cardContent.trailingAnchor, constant: -14),
+            sep1.heightAnchor.constraint(equalToConstant: 1),
+
+            // Row 2: API Base URL
+            baseURLLabel.topAnchor.constraint(equalTo: sep1.bottomAnchor, constant: 14),
             baseURLLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             baseURLLabel.widthAnchor.constraint(equalTo: presetLabel.widthAnchor),
 
@@ -322,17 +364,23 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             baseURLField.leadingAnchor.constraint(equalTo: presetPopup.leadingAnchor),
             baseURLField.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
 
-            apiKeyLabel.topAnchor.constraint(equalTo: baseURLLabel.bottomAnchor, constant: 20),
+            sep2.topAnchor.constraint(equalTo: baseURLLabel.bottomAnchor, constant: 14),
+            sep2.leadingAnchor.constraint(equalTo: sep1.leadingAnchor),
+            sep2.trailingAnchor.constraint(equalTo: sep1.trailingAnchor),
+            sep2.heightAnchor.constraint(equalToConstant: 1),
+
+            // Row 3: API Key
+            apiKeyLabel.topAnchor.constraint(equalTo: sep2.bottomAnchor, constant: 14),
             apiKeyLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             apiKeyLabel.widthAnchor.constraint(equalTo: presetLabel.widthAnchor),
 
             clearKeyButton.centerYAnchor.constraint(equalTo: apiKeyLabel.centerYAnchor),
             clearKeyButton.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
-            clearKeyButton.widthAnchor.constraint(equalToConstant: 56),
+            clearKeyButton.widthAnchor.constraint(equalToConstant: 54),
 
             revealKeyButton.centerYAnchor.constraint(equalTo: apiKeyLabel.centerYAnchor),
             revealKeyButton.trailingAnchor.constraint(equalTo: clearKeyButton.leadingAnchor, constant: -6),
-            revealKeyButton.widthAnchor.constraint(equalToConstant: 34),
+            revealKeyButton.widthAnchor.constraint(equalToConstant: 32),
 
             secureAPIKeyField.centerYAnchor.constraint(equalTo: apiKeyLabel.centerYAnchor),
             secureAPIKeyField.leadingAnchor.constraint(equalTo: presetPopup.leadingAnchor),
@@ -342,37 +390,51 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             visibleAPIKeyField.leadingAnchor.constraint(equalTo: secureAPIKeyField.leadingAnchor),
             visibleAPIKeyField.trailingAnchor.constraint(equalTo: secureAPIKeyField.trailingAnchor),
 
-            modelLabel.topAnchor.constraint(equalTo: apiKeyLabel.bottomAnchor, constant: 20),
+            sep3.topAnchor.constraint(equalTo: apiKeyLabel.bottomAnchor, constant: 14),
+            sep3.leadingAnchor.constraint(equalTo: sep1.leadingAnchor),
+            sep3.trailingAnchor.constraint(equalTo: sep1.trailingAnchor),
+            sep3.heightAnchor.constraint(equalToConstant: 1),
+
+            // Row 4: Model
+            modelLabel.topAnchor.constraint(equalTo: sep3.bottomAnchor, constant: 14),
             modelLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             modelLabel.widthAnchor.constraint(equalTo: presetLabel.widthAnchor),
+            modelLabel.bottomAnchor.constraint(equalTo: cardContent.bottomAnchor, constant: -15),
 
             modelComboBox.centerYAnchor.constraint(equalTo: modelLabel.centerYAnchor),
             modelComboBox.leadingAnchor.constraint(equalTo: presetPopup.leadingAnchor),
             modelComboBox.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
 
-            enableCheckbox.topAnchor.constraint(equalTo: modelLabel.bottomAnchor, constant: 18),
-            enableCheckbox.leadingAnchor.constraint(equalTo: presetPopup.leadingAnchor),
-            enableCheckbox.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
+            // Status Row
+            progressSpinner.topAnchor.constraint(equalTo: formCard.bottomAnchor, constant: 14),
+            progressSpinner.leadingAnchor.constraint(equalTo: formCard.leadingAnchor),
 
-            statusLabel.topAnchor.constraint(equalTo: enableCheckbox.bottomAnchor, constant: 14),
-            statusLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
-            statusLabel.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
+            statusLabel.centerYAnchor.constraint(equalTo: progressSpinner.centerYAnchor),
+            statusLabel.leadingAnchor.constraint(equalTo: progressSpinner.trailingAnchor, constant: 8),
+            statusLabel.trailingAnchor.constraint(equalTo: formCard.trailingAnchor),
 
+            // Action Buttons
             saveButton.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -18),
             saveButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
             saveButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
 
             testButton.centerYAnchor.constraint(equalTo: saveButton.centerYAnchor),
-            testButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -10),
-            testButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
+            testButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -10)
         ])
     }
 
-    private func makeLabel(_ text: String) -> NSTextField {
+    private func makeRowLabel(_ text: String) -> NSTextField {
         let label = NSTextField(labelWithString: text)
-        label.alignment = .right
-        label.font = NSFont.systemFont(ofSize: 13)
+        label.alignment = .left
+        label.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        label.textColor = .labelColor
         return label
+    }
+
+    private func makeRowSeparator() -> NSBox {
+        let sep = NSBox()
+        sep.boxType = .separator
+        return sep
     }
 
     private func loadCurrentValues() {
@@ -383,7 +445,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         baseURLField.stringValue = currentURL
         setAPIKeyValue(settings.llmAPIKey)
         populateModels(for: preset, selectedModel: settings.llmModel)
-        enableCheckbox.state = settings.llmEnabled ? .on : .off
+        enableSwitch.state = settings.llmEnabled ? .on : .off
     }
 
     private func populateModels(for preset: LLMProviderPreset, selectedModel: String) {
@@ -396,23 +458,19 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         testGeneration &+= 1
         activeTestTask?.cancel()
         activeTestTask = nil
+        progressSpinner.stopAnimation(nil)
         testButton.isEnabled = true
     }
 
-    public func syncEnabledState() {
-        enableCheckbox.state = settings.llmEnabled ? .on : .off
-    }
-
-    @objc private func handleToggleEnableCheckbox() {
-        let wantEnabled = (enableCheckbox.state == .on)
+    @objc private func handleToggleEnableSwitch() {
+        let wantEnabled = (enableSwitch.state == .on)
         if wantEnabled {
-            // If user already typed a key in the field, save configuration first so toggling Enable works immediately
             if !settings.isLLMConfigured {
                 let keyValue = currentAPIKeyValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 if keyValue.isEmpty {
-                    enableCheckbox.state = .off
+                    enableSwitch.state = .off
                     statusLabel.textColor = .systemOrange
-                    statusLabel.stringValue = "Enter an API Key first to enable LLM Refinement."
+                    statusLabel.stringValue = "Enter an API Key to enable LLM Refinement."
                     window?.makeFirstResponder(activeAPIKeyField)
                     return
                 }
@@ -423,9 +481,9 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                         model: modelComboBox.stringValue
                     )
                 } catch {
-                    enableCheckbox.state = .off
+                    enableSwitch.state = .off
                     statusLabel.textColor = .systemRed
-                    statusLabel.stringValue = "Save failed: \(error.localizedDescription)"
+                    statusLabel.stringValue = error.localizedDescription
                     return
                 }
             }
@@ -456,9 +514,9 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
         statusLabel.textColor = .secondaryLabelColor
         if preset == .ollama {
-            statusLabel.stringValue = "Ollama preset applied. Make sure Ollama is running locally."
+            statusLabel.stringValue = "Ollama preset selected. Ensure Ollama is running locally."
         } else if preset != .custom {
-            statusLabel.stringValue = "\(preset.title) preset applied. Paste your API Key and click Test or Save."
+            statusLabel.stringValue = "\(preset.title) preset selected. Paste your API Key and click Test Connection."
             window?.makeFirstResponder(activeAPIKeyField)
         } else {
             statusLabel.stringValue = ""
@@ -475,6 +533,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
         let iconName = isAPIKeyVisible ? "eye.slash" : "eye"
         revealKeyButton.image = NSImage(systemSymbolName: iconName, accessibilityDescription: isAPIKeyVisible ? "Hide API Key" : "Show API Key")
+        revealKeyButton.setAccessibilityLabel(isAPIKeyVisible ? "Hide API Key" : "Show API Key")
         window?.makeFirstResponder(activeAPIKeyField)
     }
 
@@ -482,7 +541,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         cancelInFlightTest()
         setAPIKeyValue("")
         statusLabel.textColor = .secondaryLabelColor
-        statusLabel.stringValue = "API Key field cleared. Click Save to remove it from Keychain."
+        statusLabel.stringValue = "API Key cleared. Click Save to remove it from Keychain."
         window?.makeFirstResponder(activeAPIKeyField)
     }
 
@@ -498,18 +557,17 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             )
         } catch {
             statusLabel.textColor = .systemRed
-            statusLabel.stringValue = "Save failed: \(error.localizedDescription)"
+            statusLabel.stringValue = error.localizedDescription
             return
         }
 
-        // If user entered a valid key and checked Enable, enable LLM refinement immediately
-        let wantEnabled = (enableCheckbox.state == .on) && settings.isLLMConfigured
+        let wantEnabled = (enableSwitch.state == .on) && settings.isLLMConfigured
         settings.llmEnabled = wantEnabled
-        enableCheckbox.state = wantEnabled ? .on : .off
+        enableSwitch.state = wantEnabled ? .on : .off
 
         statusLabel.textColor = .systemGreen
         if settings.llmAPIKey.isEmpty {
-            statusLabel.stringValue = "Saved (API Key cleared)."
+            statusLabel.stringValue = "Saved (API Key removed from Keychain)."
         } else if wantEnabled {
             statusLabel.stringValue = "Settings saved and LLM Refinement enabled."
         } else {
@@ -530,14 +588,16 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         testGeneration &+= 1
         let capturedGeneration = testGeneration
         testButton.isEnabled = false
+        progressSpinner.startAnimation(nil)
         statusLabel.textColor = .secondaryLabelColor
-        statusLabel.stringValue = "Testing connection..."
+        statusLabel.stringValue = "Testing connection…"
 
         activeTestTask = Task { @MainActor [weak self] in
             guard let self = self else { return }
             defer {
                 if self.testGeneration == capturedGeneration {
                     self.activeTestTask = nil
+                    self.progressSpinner.stopAnimation(nil)
                     self.testButton.isEnabled = true
                 }
             }
@@ -546,13 +606,13 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                 let result = try await self.refiner.testConnection(configuration: config)
                 guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
                 self.statusLabel.textColor = .systemGreen
-                self.statusLabel.stringValue = "✓ Connected! Response: \(result)"
-                // Auto-check Enable after a successful test for smooth onboarding
-                self.enableCheckbox.state = .on
+                self.statusLabel.stringValue = "Connected. Sample output: \(result)"
+                // Auto-enable switch on verified connection
+                self.enableSwitch.state = .on
             } catch {
                 guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
                 self.statusLabel.textColor = .systemRed
-                self.statusLabel.stringValue = "Failed: \(error.localizedDescription)"
+                self.statusLabel.stringValue = error.localizedDescription
             }
         }
     }
