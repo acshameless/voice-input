@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 
 @MainActor
@@ -16,6 +17,11 @@ public protocol HUDPresenting: AnyObject {
 public protocol FocusTracking: AnyObject {
     var onFrontmostAppChanged: ((pid_t?) -> Void)? { get set }
     func currentFrontmostAppPID() -> pid_t?
+    func hasEditableTextInputFocus() -> Bool
+}
+
+public extension FocusTracking {
+    func hasEditableTextInputFocus() -> Bool { true }
 }
 
 @MainActor
@@ -45,6 +51,49 @@ public final class WorkspaceFocusTracker: FocusTracking {
 
     public func currentFrontmostAppPID() -> pid_t? {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
+    }
+
+    /// Inspects macOS Accessibility to detect whether the user's cursor is currently inside
+    /// an editable text field / editor. Returns `false` when browsing read-only pages, Finder,
+    /// desktop, or non-text controls so VoiceInput copies to clipboard and notifies cleanly.
+    public func hasEditableTextInputFocus() -> Bool {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let focusedRef = focusedRef else {
+            return false
+        }
+        let element = focusedRef as! AXUIElement
+
+        var roleRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
+           let role = roleRef as? String {
+            let editableRoles: Set<String> = [
+                kAXTextFieldRole as String,
+                kAXTextAreaRole as String,
+                kAXComboBoxRole as String,
+                "AXSearchField"
+            ]
+            if editableRoles.contains(role) {
+                return true
+            }
+        }
+
+        // Check if AXValue is settable (custom text controls)
+        var valueSettable = DarwinBoolean(false)
+        if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable) == .success,
+           valueSettable.boolValue {
+            return true
+        }
+
+        // Check if AXSelectedTextRange exists & is settable (web contenteditable, VS Code, Electron, Terminal)
+        var rangeSettable = DarwinBoolean(false)
+        if AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &rangeSettable) == .success,
+           rangeSettable.boolValue {
+            return true
+        }
+
+        return false
     }
 }
 
@@ -279,6 +328,28 @@ public final class DictationSessionController {
                 return
             }
 
+            // If user's cursor is NOT inside an editable text field, copy to clipboard & notify in HUD + Draft Pad
+            guard self.focusTracker.hasEditableTextInputFocus() else {
+                NSLog("VoiceInput: No editable input field focused; copied transcript to clipboard.")
+                DictationHistoryStore.shared.append(
+                    text: finalText,
+                    engineLabel: self.settings.asrEngine.shortLabel,
+                    languageLabel: langWithTone,
+                    latencyMs: latencyMs
+                )
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(finalText, forType: .string)
+                if self.settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Tink")) {
+                    sound.volume = 0.22
+                    sound.play()
+                }
+                self.onStatusMessage?("已复制到剪贴板 (⌘V 粘贴)")
+                self.hud.showTemporarySuccess("✓ 已复制到剪贴板 (⌘V)")
+                self.onDraftFallback?(finalText, "未检测到输入框，已自动复制")
+                self.finishSessionIfCurrent(sessionID)
+                return
+            }
+
             self.hud.hide(completion: nil)
             let injectionResult = await self.textInjector.inject(finalText, validateFocus: validateFocus)
 
@@ -327,6 +398,15 @@ public final class DictationSessionController {
 
         activeTask = task
         return task
+    }
+
+    public func handleUserEscapeCancel() {
+        guard case .idle = state else {
+            handleFnCancel()
+            onStatusMessage?("已取消转录")
+            hud.showTemporaryNotice("已取消转录")
+            return
+        }
     }
 
     public func handleFnCancel() {

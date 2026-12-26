@@ -92,6 +92,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.sessionController.handleFnCancel()
         }
 
+        fnMonitor.onEscapePressed = { [weak self] in
+            self?.sessionController.handleUserEscapeCancel()
+        }
+
         fnMonitor.onTapStatusChanged = { [weak self] active in
             guard let self = self else { return }
             if !active {

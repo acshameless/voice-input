@@ -20,11 +20,12 @@ public final class FloatingDraftPanel {
             let hosting = NSHostingController(rootView: DraftPadView(
                 vm: viewModel,
                 onCopy: { [weak self] in self?.copyCurrentText() },
+                onClear: { [weak self] in self?.clearAndHide() },
                 onClose: { [weak self] in self?.hide() }
             ))
 
             let p = NSPanel(
-                contentRect: NSRect(x: 0, y: 0, width: 420, height: 158),
+                contentRect: NSRect(x: 0, y: 0, width: 430, height: 172),
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -72,6 +73,11 @@ public final class FloatingDraftPanel {
         }
     }
 
+    private func clearAndHide() {
+        viewModel.text = ""
+        hide()
+    }
+
     private func positionBottomCenter() {
         guard let p = panel else { return }
         let mouse = NSEvent.mouseLocation
@@ -93,6 +99,7 @@ private final class DraftPadViewModel: ObservableObject {
 private struct DraftPadView: View {
     @ObservedObject var vm: DraftPadViewModel
     let onCopy: () -> Void
+    let onClear: () -> Void
     let onClose: () -> Void
 
     private let emerald = Color(red: 13/255, green: 53/255, blue: 46/255)
@@ -122,25 +129,32 @@ private struct DraftPadView: View {
                 .buttonStyle(.plain)
             }
 
-            ScrollView {
-                Text(vm.text)
-                    .font(.system(size: 13.5))
-                    .foregroundColor(ivory)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .textSelection(.enabled)
-            }
-            .frame(height: 68)
-            .padding(8)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.black.opacity(0.22))
-            )
+            TextEditor(text: $vm.text)
+                .font(.system(size: 13.5))
+                .foregroundColor(ivory)
+                .scrollContentBackground(.hidden)
+                .frame(height: 78)
+                .padding(6)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.black.opacity(0.24))
+                )
 
-            HStack {
-                Text("已自动复制到剪贴板，可直接 ⌘V 粘贴")
+            HStack(spacing: 8) {
+                Text("可直接编辑、删除，或 ⌘V 粘贴")
                     .font(.system(size: 10.5))
                     .foregroundColor(ivory.opacity(0.65))
                 Spacer()
+                Button(action: onClear) {
+                    Text("删除")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .foregroundColor(ivory.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+
                 Button(action: onCopy) {
                     HStack(spacing: 4) {
                         Image(systemName: vm.copied ? "checkmark" : "doc.on.doc")
@@ -156,7 +170,7 @@ private struct DraftPadView: View {
             }
         }
         .padding(14)
-        .frame(width: 420, height: 158)
+        .frame(width: 430, height: 172)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(emerald.opacity(0.95))

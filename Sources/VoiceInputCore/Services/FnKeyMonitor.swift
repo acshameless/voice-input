@@ -106,6 +106,7 @@ public final class FnKeyMonitor {
     public var onFnDown: (() -> Void)?
     public var onFnUp: (() -> Void)?
     public var onFnCancel: (() -> Void)?
+    public var onEscapePressed: (() -> Void)?
     public var onTapStatusChanged: ((Bool) -> Void)?
 
     private var eventTap: CFMachPort?
@@ -244,6 +245,12 @@ public final class FnKeyMonitor {
             let userData = event.getIntegerValueField(.eventSourceUserData)
             let sourcePID = event.getIntegerValueField(.eventSourceUnixProcessID)
             let isSynthetic = (userData == VoiceInputEventMarker.syntheticEventTag) || (sourcePID != 0)
+            let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+            if !isSynthetic && keyCode == Int64(kVK_Escape) {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onEscapePressed?()
+                }
+            }
             action = stateMachine.handleKeyDown(isSynthetic: isSynthetic)
         case .flagsChanged:
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
