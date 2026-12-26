@@ -242,8 +242,12 @@ public final class DictationSessionController {
             onStatusMessage?(nil)
             refreshDerivedState()
             let placeholder = inFlightSessions.count > 1
-                ? "Listening… (后台并行处理 \(inFlightSessions.count - 1) 条)"
-                : "Listening..."
+                ? "Listening… (并行 \(inFlightSessions.count - 1))"
+                : "Listening…"
+            if settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Pop")) {
+                sound.volume = 0.12
+                sound.play()
+            }
             hud.showRecording(placeholder: placeholder)
         } catch {
             NSLog("VoiceInput failed to start recording: \(error.localizedDescription)")
@@ -320,7 +324,8 @@ public final class DictationSessionController {
                 }
             }
 
-            // Apply zero-latency smart punctuation (tone/pause/rhythm) when text lacks natural punctuation
+            // Apply zero-latency local phonetic term fixer + smart punctuation (tone/pause/rhythm)
+            finalText = LLMRefiner.applyInstantTermCorrections(finalText)
             finalText = SmartPunctuator.punctuate(finalText)
             let peakRMS = self.inFlightSessions[sessionID]?.peakRMS ?? 0.0
             let sessionLang = self.inFlightSessions[sessionID]?.language ?? self.settings.language
@@ -426,8 +431,8 @@ public final class DictationSessionController {
                 }
                 if self.activeRecordingID == nil {
                     let toast = shouldAutoEnter
-                        ? "✓ 已插入并回车 · 已复制到剪贴板 (⌘V)"
-                        : "✓ 已插入 · 已复制到剪贴板 (⌘V)"
+                        ? "✓ 已插入并回车 (\(latencyMs)ms) · ⌘V"
+                        : "✓ 已插入 (\(latencyMs)ms) · ⌘V"
                     self.hud.showTemporarySuccess(toast)
                 }
                 self.onDraftFallback?(finalText, shouldAutoEnter ? "已自动回车 · 悬停可编辑" : "已插入并复制 · 悬停可编辑")

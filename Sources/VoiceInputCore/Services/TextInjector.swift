@@ -48,8 +48,8 @@ public final class TextInjector: TextInjecting {
     private let postPasteRetentionNanoseconds: UInt64
 
     public init(
-        cjkSwitchDelayNanoseconds: UInt64 = 35_000_000,
-        postPasteRetentionNanoseconds: UInt64 = 210_000_000
+        cjkSwitchDelayNanoseconds: UInt64 = 22_000_000,
+        postPasteRetentionNanoseconds: UInt64 = 155_000_000
     ) {
         self.cjkSwitchDelayNanoseconds = cjkSwitchDelayNanoseconds
         self.postPasteRetentionNanoseconds = postPasteRetentionNanoseconds

@@ -16,9 +16,9 @@ public final class FloatingHUDPanel: HUDPresenting {
     private static let rightPadding: CGFloat = 16
     private static let bottomMargin: CGFloat = 76
 
-    private static let entryDuration: TimeInterval = 0.20
-    private static let resizeDuration: TimeInterval = 0.22
-    private static let exitDuration: TimeInterval = 0.18
+    private static let entryDuration: TimeInterval = 0.16
+    private static let resizeDuration: TimeInterval = 0.16
+    private static let exitDuration: TimeInterval = 0.16
 
     private let panel: NSPanel
     private let effectView: NSVisualEffectView
@@ -37,6 +37,9 @@ public final class FloatingHUDPanel: HUDPresenting {
     private var hideGeneration = 0
     private var pendingHideCompletions: [() -> Void] = []
     private var noticeDismissTask: Task<Void, Never>?
+    private var recordingTimerTask: Task<Void, Never>?
+    private var recordingStartTime: CFAbsoluteTime = 0
+    private var recordingBasePlaceholder: String = "Listening…"
 
     public init() {
         let initialWidth = Self.totalWidth(forTextWidth: Self.minTextWidth)
@@ -132,7 +135,11 @@ public final class FloatingHUDPanel: HUDPresenting {
     public func showRecording(placeholder: String = "Listening…") {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
         hideGeneration += 1
+        recordingStartTime = CFAbsoluteTimeGetCurrent()
+        recordingBasePlaceholder = placeholder
         currentTextWidth = Self.minTextWidth
         textLabel.stringValue = placeholder
         textLabel.textColor = AtelierTheme.ivoryMuted
@@ -148,6 +155,21 @@ public final class FloatingHUDPanel: HUDPresenting {
         waveformView.setMode(.recording)
 
         presentWithSpringAnimation()
+
+        // Live elapsed timer confirms active capture immediately for batch engines (Whisper / Qwen3)
+        let gen = hideGeneration
+        recordingTimerTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 100_000_000)
+                guard let self = self, !Task.isCancelled, self.hideGeneration == gen else { return }
+                let elapsed = CFAbsoluteTimeGetCurrent() - self.recordingStartTime
+                if elapsed >= 0.3 {
+                    let label = String(format: "%@  %.1fs", self.recordingBasePlaceholder, elapsed)
+                    self.textLabel.stringValue = label
+                    self.animateWidthIfNeeded(for: label)
+                }
+            }
+        }
     }
 
     public func updateAudioLevel(_ normalizedRMS: Double) {
@@ -155,6 +177,8 @@ public final class FloatingHUDPanel: HUDPresenting {
     }
 
     public func updateTranscript(_ text: String) {
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             textLabel.stringValue = "Listening…"
@@ -170,6 +194,8 @@ public final class FloatingHUDPanel: HUDPresenting {
     public func showRefining() {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
         setStatusDot(color: AtelierTheme.goldBright, pulsing: true)
         waveformView.setMode(.refining)
         textLabel.stringValue = "Refining…"
@@ -179,6 +205,8 @@ public final class FloatingHUDPanel: HUDPresenting {
 
     public func showTemporarySuccess(_ message: String) {
         noticeDismissTask?.cancel()
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
         hideGeneration += 1
         setStatusDot(color: AtelierTheme.statusGreen, pulsing: false)
         waveformView.stopAnimating()
@@ -204,6 +232,8 @@ public final class FloatingHUDPanel: HUDPresenting {
 
     public func showTemporaryNotice(_ message: String) {
         noticeDismissTask?.cancel()
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
         hideGeneration += 1
         setStatusDot(color: .systemOrange, pulsing: false)
         waveformView.setMode(.refining)
@@ -230,6 +260,8 @@ public final class FloatingHUDPanel: HUDPresenting {
     public func hide(completion: (() -> Void)? = nil) {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
 
         switch displayState {
         case .hidden:
@@ -336,10 +368,10 @@ public final class FloatingHUDPanel: HUDPresenting {
         let spring = CASpringAnimation(keyPath: "transform")
         spring.fromValue = NSValue(caTransform3D: startTransform)
         spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-        spring.mass = 0.7
-        spring.stiffness = 380
-        spring.damping = 24
-        spring.initialVelocity = 3.0
+        spring.mass = 0.65
+        spring.stiffness = 460
+        spring.damping = 26
+        spring.initialVelocity = 3.5
         spring.duration = Self.entryDuration
         spring.fillMode = .forwards
         spring.isRemovedOnCompletion = true

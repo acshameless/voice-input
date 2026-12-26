@@ -133,10 +133,11 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
     public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
         let rawSamples = await recorder.stop(sessionID: sessionID)
-        let samples = FastPCMAudioRecorder.trimSilence(samples: rawSamples)
-        guard samples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.12) else {
+        let trimmedSamples = FastPCMAudioRecorder.trimSilence(samples: rawSamples)
+        guard trimmedSamples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.12) else {
             return SpeechRecognitionOutcome(text: "", isFinal: true, timedOut: false)
         }
+        let samples = FastPCMAudioRecorder.enhanceSpeechForASR(samples: trimmedSamples)
 
         var filteredSamples = samples
         let voiceProfile = PersonalVoiceProfileStore.shared
@@ -252,13 +253,17 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         wavData: Data,
         model: String,
         boundary: String,
-        languageCode: String? = nil
+        languageCode: String? = nil,
+        prompt: String? = nil
     ) -> Data {
         var form = MultipartFormData(boundary: boundary)
         form.addField(name: "model", value: model)
         form.addField(name: "response_format", value: "json")
         if let lang = languageCode, !lang.isEmpty {
             form.addField(name: "language", value: lang)
+        }
+        if let prompt = prompt, !prompt.isEmpty {
+            form.addField(name: "prompt", value: prompt)
         }
         form.addFile(name: "file", filename: "audio.wav", mimeType: "audio/wav", fileData: wavData)
         return form.finalize()

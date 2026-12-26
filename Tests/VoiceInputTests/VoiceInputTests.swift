@@ -1059,4 +1059,28 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(controller.state, .idle)
         XCTAssertEqual(controller.activeSessionCount, 0)
     }
+
+    func testSpeechEnhancementAGCHPFAndInstantTermCorrectionsAndHallucinationGuard() {
+        // Quiet 440Hz speech + large DC offset (+3000) -> enhanceSpeechForASR strips DC & boosts level cleanly
+        let quietWithDC: [Int16] = (0..<3_200).map { i in
+            let t = Double(i) / 16_000.0
+            return Int16(3000.0 + sin(2 * .pi * 440.0 * t) * 400.0)
+        }
+        let enhanced = FastPCMAudioRecorder.enhanceSpeechForASR(samples: quietWithDC, sampleRate: 16_000)
+        XCTAssertEqual(enhanced.count, quietWithDC.count)
+        let meanAfter = abs(enhanced.map(Double.init).reduce(0, +) / Double(enhanced.count))
+        XCTAssertLessThan(meanAfter, 150.0) // DC offset removed
+        let peakAfter = enhanced.map { abs(Int($0)) }.max() ?? 0
+        XCTAssertGreaterThan(peakAfter, 1000) // Quiet speech boosted
+        XCTAssertLessThanOrEqual(peakAfter, 32_767) // Zero clipping
+
+        // Zero-latency instant term corrections (works even with LLM disabled)
+        XCTAssertEqual(LLMRefiner.applyInstantTermCorrections("用配森写一个码克当工具"), "用Python写一个Markdown工具")
+        XCTAssertEqual(LLMRefiner.applyInstantTermCorrections("今天天气不错"), "今天天气不错")
+
+        // Whisper phantom hallucination stripping
+        XCTAssertEqual(LocalWhisperService.cleanTranscript("Thanks for watching!"), "")
+        XCTAssertEqual(LocalWhisperService.cleanTranscript("ご視聴ありがとうございました。"), "")
+        XCTAssertEqual(LocalWhisperService.cleanTranscript("[MUSIC] 你好"), "你好")
+    }
 }

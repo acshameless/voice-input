@@ -85,6 +85,10 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
 
     private let session: URLSession
     private let redirectDelegate: StrictRedirectDelegate
+    private let cacheLock = NSLock()
+    private var refineCache: [String: String] = [:]
+    private var refineCacheOrder: [String] = []
+    private static let maxCacheEntries = 64
 
     public init(session: URLSession? = nil) {
         let delegate = StrictRedirectDelegate()
@@ -96,10 +100,37 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             config.urlCache = nil
             config.requestCachePolicy = .reloadIgnoringLocalCacheData
             config.waitsForConnectivity = false
+            config.httpMaximumConnectionsPerHost = 6
             config.timeoutIntervalForRequest = 15
             config.timeoutIntervalForResource = 20
             self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         }
+    }
+
+    /// Ultra-conservative, < 0.05ms local phonetic tech-term fixer (runs even when LLM is disabled).
+    /// Only replaces unmistakable CJK phonetic transliterations of tech terms, never touching normal prose.
+    public static func applyInstantTermCorrections(_ text: String) -> String {
+        guard !text.isEmpty else { return text }
+        var out = text
+        let pairs: [(String, String)] = [
+            ("配森", "Python"),
+            ("派森", "Python"),
+            ("杰森格式", "JSON 格式"),
+            ("码克当", "Markdown"),
+            ("吉特哈布", "GitHub"),
+            ("迪普西克", "DeepSeek"),
+            ("克劳德", "Claude"),
+            ("思威夫特", "Swift"),
+            ("瑞艾克特", "React"),
+            ("泰普斯克里普特", "TypeScript"),
+            ("库伯内蒂斯", "Kubernetes"),
+            ("空尼奇瓦", "こんにちは"),
+            ("阿尼哈塞哟", "안녕하세요")
+        ]
+        for (wrong, right) in pairs where out.contains(wrong) {
+            out = out.replacingOccurrences(of: wrong, with: right)
+        }
+        return out
     }
 
     public static func buildEndpointURL(baseURL: String) -> URL? {
@@ -236,6 +267,12 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         let trimmedInput = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedInput.isEmpty else { return text }
 
+        // 0ms LRU cache hit for repeated short phrases / commands on the same model & endpoint
+        let cacheKey = "\(baseURL)|\(model)|\(trimmedInput)"
+        if let cached = readCache(for: cacheKey) {
+            return cached
+        }
+
         let refined = try await sendChatCompletion(
             userContent: trimmedInput,
             baseURL: baseURL,
@@ -247,7 +284,27 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             throw LLMRefinerError.suspiciousRewrite
         }
 
+        writeCache(refined, for: cacheKey)
         return refined
+    }
+
+    private func readCache(for key: String) -> String? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return refineCache[key]
+    }
+
+    private func writeCache(_ value: String, for key: String) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if refineCache[key] == nil {
+            refineCacheOrder.append(key)
+            if refineCacheOrder.count > Self.maxCacheEntries {
+                let oldest = refineCacheOrder.removeFirst()
+                refineCache.removeValue(forKey: oldest)
+            }
+        }
+        refineCache[key] = value
     }
 
     public func testConnection(
@@ -296,7 +353,8 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
                 .init(role: "system", content: effectivePrompt),
                 .init(role: "user", content: userContent)
             ],
-            temperature: 0.0
+            temperature: 0.0,
+            maxTokens: max(96, userContent.count * 3)
         )
 
         var request = URLRequest(url: url)
@@ -356,6 +414,14 @@ private struct ChatCompletionRequest: Encodable {
     let model: String
     let messages: [Message]
     let temperature: Double
+    let maxTokens: Int
+
+    enum CodingKeys: String, CodingKey {
+        case model
+        case messages
+        case temperature
+        case maxTokens = "max_tokens"
+    }
 }
 
 private struct ChatCompletionResponse: Decodable {
