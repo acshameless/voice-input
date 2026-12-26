@@ -926,5 +926,13 @@ final class VoiceInputTests: XCTestCase {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
         settings.customVocabulary = "VoiceInput, Qwen3-ASR，ModelScope\nCloudflare"
         XCTAssertEqual(settings.customVocabularyTerms, ["VoiceInput", "Qwen3-ASR", "ModelScope", "Cloudflare"])
+
+        // SmartPunctuator tone & pause inference
+        XCTAssertEqual(SmartPunctuator.punctuate("今天天气怎么样"), "今天天气怎么样？")
+        XCTAssertEqual(SmartPunctuator.punctuate("这个功能可以吗"), "这个功能可以吗？")
+        XCTAssertEqual(SmartPunctuator.punctuate("这个设计太棒了"), "这个设计太棒了！")
+        XCTAssertEqual(SmartPunctuator.punctuate("我已经完成了全部重构工作"), "我已经完成了全部重构工作。")
+        XCTAssertEqual(SmartPunctuator.punctuate("what time is it"), "what time is it?")
+        XCTAssertEqual(SmartPunctuator.punctuate("hello world"), "hello world.")
     }
 }

@@ -11,6 +11,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private let focusTracker = WorkspaceFocusTracker()
 
     private var hudPanel: FloatingHUDPanel!
+    private var draftPanel: FloatingDraftPanel!
     private var menuBar: MenuBarController!
     private var sessionController: DictationSessionController!
     private var settingsWindowController: LLMSettingsWindowController?
@@ -21,6 +22,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         setupHiddenEditMenu()
 
         hudPanel = FloatingHUDPanel()
+        draftPanel = FloatingDraftPanel()
         menuBar = MenuBarController(settings: settings)
         sessionController = DictationSessionController(
             settings: settings,
@@ -104,6 +106,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         sessionController.onStateChanged = { [weak self] state in
             self?.syncMenuBarStatus(for: state)
+        }
+
+        sessionController.onDraftFallback = { [weak self] text, notice in
+            self?.draftPanel.show(text: text, notice: notice)
         }
 
         menuBar.onOpenLLMSettings = { [weak self] in

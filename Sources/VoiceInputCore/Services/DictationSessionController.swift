@@ -61,6 +61,7 @@ public final class DictationSessionController {
 
     public var onStatusMessage: ((String?) -> Void)?
     public var onStateChanged: ((SessionState) -> Void)?
+    public var onDraftFallback: ((String, String) -> Void)?
 
     public private(set) var state: SessionState = .idle {
         didSet {
@@ -239,6 +240,11 @@ public final class DictationSessionController {
                 }
             }
 
+            // Apply zero-latency smart punctuation (tone/pause/rhythm) when text lacks natural punctuation
+            finalText = SmartPunctuator.punctuate(finalText)
+
+            let latencyMs = Int((CFAbsoluteTimeGetCurrent() - stopStartTime) * 1000)
+
             // Focus validator (fail-closed, includes A->B->A latch, re-checked synchronously right before Cmd+V)
             let validateFocus: @MainActor () -> Bool = { [weak self] in
                 guard let self = self,
@@ -251,9 +257,18 @@ public final class DictationSessionController {
             }
 
             guard validateFocus() else {
-                NSLog("VoiceInput: Focus changed or lost during dictation; cancelling injection.")
-                self.onStatusMessage?("Focus changed — injection cancelled")
+                NSLog("VoiceInput: Focus changed during dictation; saving to Draft Pad & clipboard.")
+                DictationHistoryStore.shared.append(
+                    text: finalText,
+                    engineLabel: self.settings.asrEngine.shortLabel,
+                    languageLabel: self.settings.language.shortLabel,
+                    latencyMs: latencyMs
+                )
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(finalText, forType: .string)
+                self.onStatusMessage?("Focus changed — saved to 青竹传音笺")
                 self.hud.showTemporaryNotice("Focus changed — cancelled")
+                self.onDraftFallback?(finalText, "窗口已切换，已自动复制")
                 self.finishSessionIfCurrent(sessionID)
                 return
             }
@@ -265,7 +280,6 @@ public final class DictationSessionController {
 
             switch injectionResult {
             case .injected:
-                let latencyMs = Int((CFAbsoluteTimeGetCurrent() - stopStartTime) * 1000)
                 DictationHistoryStore.shared.append(
                     text: finalText,
                     engineLabel: self.settings.asrEngine.shortLabel,
@@ -280,8 +294,17 @@ public final class DictationSessionController {
             case .skippedEmpty, .cancelled:
                 break
             case .failedFocusMismatch:
-                self.onStatusMessage?("Focus changed — injection cancelled")
+                DictationHistoryStore.shared.append(
+                    text: finalText,
+                    engineLabel: self.settings.asrEngine.shortLabel,
+                    languageLabel: self.settings.language.shortLabel,
+                    latencyMs: latencyMs
+                )
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(finalText, forType: .string)
+                self.onStatusMessage?("Focus changed — saved to 青竹传音笺")
                 self.hud.showTemporaryNotice("Focus changed — cancelled")
+                self.onDraftFallback?(finalText, "窗口已切换，已自动复制")
             case .failedCJKSwitch:
                 self.onStatusMessage?("Failed to switch CJK input source; paste cancelled")
                 self.hud.showTemporaryNotice("Input source switch failed")

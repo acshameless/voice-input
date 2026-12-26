@@ -44,7 +44,7 @@ public final class WaveformView: NSView {
         case refining
     }
 
-    public static let preferredSize = NSSize(width: 44, height: 32)
+    public static let preferredSize = NSSize(width: 38, height: 26)
 
     private var envelope = WaveformEnvelope()
     private var currentInputRMS: Double = 0.0
@@ -54,10 +54,10 @@ public final class WaveformView: NSView {
     private var refiningPhase: Double = 0.0
 
     private let barCount = 5
-    private let barWidth: CGFloat = 5.5
-    private let barSpacing: CGFloat = 4.0
-    private let minBarHeight: CGFloat = 5.0
-    private let maxBarHeight: CGFloat = 30.0
+    private let barWidth: CGFloat = 4.5
+    private let barSpacing: CGFloat = 3.5
+    private let minBarHeight: CGFloat = 4.5
+    private let maxBarHeight: CGFloat = 24.0
 
     private var currentAlpha: CGFloat = 0.92
 

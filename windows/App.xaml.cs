@@ -155,17 +155,30 @@ public partial class App : System.Windows.Application
                 catch { finalText = transcript; }
             }
 
+            finalText = SmartPunctuator.Punctuate(finalText);
+
             bool injected = await _injector.InjectAsync(finalText, targetHwnd);
             sw.Stop();
+            _settings.AddHistory(finalText, _settings.Engine.ToString(), _settings.LanguageCode, (int)sw.ElapsedMilliseconds);
             if (injected)
             {
-                _settings.AddHistory(finalText, _settings.Engine.ToString(), _settings.LanguageCode, (int)sw.ElapsedMilliseconds);
                 if (_settings.SoundFeedbackEnabled) SystemSounds.Asterisk.Play();
                 _hud.ShowTemporaryStatus("✓ Inserted", true);
             }
             else
             {
-                _hud.ShowTemporaryStatus("Focus changed — cancelled", false);
+                // Window focus changed: never discard! Copy to clipboard & notify via System Tray balloon.
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    try { System.Windows.Clipboard.SetText(finalText); } catch { }
+                    _trayIcon.ShowBalloonTip(
+                        3500,
+                        "青竹传音笺 · 已自动复制",
+                        $"窗口已切换，内容已存入剪贴板与历史记录，按 Ctrl+V 即可粘贴：\n{finalText[..Math.Min(finalText.Length, 80)]}",
+                        ToolTipIcon.Info
+                    );
+                });
+                _hud.ShowTemporaryStatus("已暂存至剪贴板 (Ctrl+V)", true);
             }
         });
     }

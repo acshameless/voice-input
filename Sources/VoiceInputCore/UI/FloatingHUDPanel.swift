@@ -5,16 +5,16 @@ import QuartzCore
 /// Uses NSPanel (.nonactivatingPanel) + NSVisualEffectView (.hudWindow), height 56px, corner radius 28px.
 @MainActor
 public final class FloatingHUDPanel: HUDPresenting {
-    private static let panelHeight: CGFloat = 56
-    private static let cornerRadius: CGFloat = 28
-    private static let minTextWidth: CGFloat = 160
-    private static let maxTextWidth: CGFloat = 560
-    private static let leftPadding: CGFloat = 16
-    private static let statusDotSize: CGFloat = 8
-    private static let dotToWaveformSpacing: CGFloat = 10
-    private static let interItemSpacing: CGFloat = 12
-    private static let rightPadding: CGFloat = 20
-    private static let bottomMargin: CGFloat = 88
+    private static let panelHeight: CGFloat = 46
+    private static let cornerRadius: CGFloat = 23
+    private static let minTextWidth: CGFloat = 104
+    private static let maxTextWidth: CGFloat = 520
+    private static let leftPadding: CGFloat = 14
+    private static let statusDotSize: CGFloat = 7
+    private static let dotToWaveformSpacing: CGFloat = 9
+    private static let interItemSpacing: CGFloat = 10
+    private static let rightPadding: CGFloat = 16
+    private static let bottomMargin: CGFloat = 76
 
     private static let entryDuration: TimeInterval = 0.20
     private static let resizeDuration: TimeInterval = 0.22
@@ -95,7 +95,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         ))
 
         let textLabel = NSTextField(labelWithString: "")
-        textLabel.font = NSFont.systemFont(ofSize: 15, weight: .medium)
+        textLabel.font = NSFont.systemFont(ofSize: 14, weight: .medium)
         textLabel.textColor = AtelierTheme.ivory
         textLabel.lineBreakMode = .byTruncatingHead
         textLabel.maximumNumberOfLines = 1
@@ -370,7 +370,7 @@ public final class FloatingHUDPanel: HUDPresenting {
     }
 
     private func measuredTextWidth(for text: String) -> CGFloat {
-        let font = textLabel.font ?? NSFont.systemFont(ofSize: 15, weight: .medium)
+        let font = textLabel.font ?? NSFont.systemFont(ofSize: 14, weight: .medium)
         let measured = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 12
         return max(Self.minTextWidth, min(Self.maxTextWidth, measured))
     }
