@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -10,13 +11,17 @@ namespace VoiceInput.Services;
 
 /// <summary>
 /// Unified Windows ASR engine supporting Top 3 benchmark models:
-/// #1 Qwen3-ASR (Alibaba DashScope), #2 Local Whisper Large v3 Turbo (whisper-cli.exe),
+/// #1 Qwen3-ASR (Alibaba DashScope), #2 Local Whisper Large v3 Turbo (whisper-server.exe / whisper-cli.exe),
 /// and #3 Ultra-Fast Cloud (SiliconFlow SenseVoiceSmall / Groq / OpenAI / Custom).
 /// </summary>
 public sealed class ASRService : IDisposable
 {
     public const string LocalModelFilename = "ggml-large-v3-turbo-q5_0.bin";
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(25) };
+    private readonly HttpClient _http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(25) };
     private readonly object _serverLock = new();
     private Process? _serverProcess;
     private int _serverPort = 18181;

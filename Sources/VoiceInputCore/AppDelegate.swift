@@ -124,21 +124,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openSettings(pane: .speech)
         }
 
-        menuBar.onSelectASREngine = { [weak self] _ in
-            guard let self = self else { return }
-            self.settingsWindowController?.syncEnabledState()
-            self.refreshPermissionWarnings()
-            self.speechService.prewarm(language: self.settings.language)
-        }
-
-        menuBar.onSelectLanguage = { [weak self] lang in
-            self?.speechService.prewarm(language: lang)
-        }
-
-        menuBar.onToggleLLM = { [weak self] _ in
-            self?.settingsWindowController?.syncEnabledState()
-        }
-
+        // Engine, language, and LLM toggles broadcast `.voiceInputSettingsDidChange`,
+        // so MenuBar, Settings, permissions, and prewarm all stay synchronized via one observer.
         menuBar.onSelectHotkey = { [weak self] key in
             self?.fnMonitor.setHotkey(key)
         }
@@ -254,12 +241,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private func openSettings(pane: LLMSettingsWindowController.Pane) {
         if settingsWindowController == nil {
             let controller = LLMSettingsWindowController(settings: settings, refiner: llmRefiner)
-            controller.onSettingsSaved = { [weak self] in
-                guard let self = self else { return }
-                self.menuBar.refreshMenuState()
-                self.refreshPermissionWarnings()
-                self.speechService.prewarm(language: self.settings.language)
-            }
             controller.onSelectHotkey = { [weak self] key in
                 self?.fnMonitor.setHotkey(key)
             }

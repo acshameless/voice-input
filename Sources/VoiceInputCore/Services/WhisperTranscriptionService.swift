@@ -58,7 +58,10 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         if let session = session {
             self.session = session
         } else {
-            let config = URLSessionConfiguration.default
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.waitsForConnectivity = false
             config.timeoutIntervalForRequest = 20
             config.timeoutIntervalForResource = 30
             self.session = URLSession(configuration: config)

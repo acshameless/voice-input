@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -17,7 +18,11 @@ public sealed class LLMRefiner
         NEVER rewrite, summarize, translate, or add commentary. If the text looks correct, return it verbatim.
         """;
 
-    private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private readonly HttpClient _http = new(new SocketsHttpHandler
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+        AutomaticDecompression = DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(15) };
 
     public async Task<string> RefineAsync(string text, AppSettings settings, CancellationToken ct = default)
     {

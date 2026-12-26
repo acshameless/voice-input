@@ -60,6 +60,9 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             self.session = session
         } else {
             let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.waitsForConnectivity = false
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 45
             self.session = URLSession(configuration: config)

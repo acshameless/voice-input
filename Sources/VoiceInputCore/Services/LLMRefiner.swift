@@ -91,7 +91,10 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         if let session = session {
             self.session = session
         } else {
-            let config = URLSessionConfiguration.default
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.waitsForConnectivity = false
             config.timeoutIntervalForRequest = 15
             config.timeoutIntervalForResource = 20
             self.session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
