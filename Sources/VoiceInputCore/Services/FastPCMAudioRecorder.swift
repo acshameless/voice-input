@@ -263,6 +263,80 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
         return Array(samples[startIdx..<endIdx])
     }
 
+    /// Splits a trimmed recording into distinct speech clauses separated by natural pauses (>= 280ms).
+    /// Enables per-clause `-l auto` detection in Whisper so mixed ZH / EN / JA / KO utterances
+    /// (e.g., "Hello ... 你好 ... こんにちは ... 안녕하세요") each get their own language token
+    /// instead of collapsing the entire clip into a single language.
+    public static func splitByPauses(
+        samples: [Int16],
+        sampleRate: Int = 16_000,
+        rmsThreshold: Double = 90.0,
+        minPauseMs: Int = 280,
+        minClauseMs: Int = 220,
+        maxClauses: Int = 5
+    ) -> [[Int16]] {
+        let frameSize = max(1, sampleRate / 50) // 20ms
+        let totalFrames = samples.count / frameSize
+        guard totalFrames >= 20 else { return samples.isEmpty ? [] : [samples] }
+
+        let thresholdSq = Int64(rmsThreshold * rmsThreshold) * Int64(frameSize)
+        let minPauseFrames = max(1, minPauseMs / 20)
+        let minClauseFrames = max(1, minClauseMs / 20)
+
+        var speechFrames = [Bool](repeating: false, count: totalFrames)
+        samples.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            for f in 0..<totalFrames {
+                let start = f * frameSize
+                var sumSq: Int64 = 0
+                for i in start..<(start + frameSize) {
+                    let v = Int64(base[i])
+                    sumSq &+= v &* v
+                }
+                speechFrames[f] = (sumSq >= thresholdSq)
+            }
+        }
+
+        // Group contiguous speech regions separated by >= minPauseFrames of silence
+        var ranges: [(start: Int, end: Int)] = []
+        var currentStart: Int?
+        var silentRun = 0
+
+        for f in 0..<totalFrames {
+            if speechFrames[f] {
+                if currentStart == nil { currentStart = f }
+                silentRun = 0
+            } else if currentStart != nil {
+                silentRun += 1
+                if silentRun >= minPauseFrames {
+                    let endFrame = f - silentRun + 1
+                    if endFrame - currentStart! >= minClauseFrames {
+                        ranges.append((currentStart!, endFrame))
+                    }
+                    currentStart = nil
+                    silentRun = 0
+                }
+            }
+        }
+        if let start = currentStart {
+            let endFrame = totalFrames - silentRun
+            if endFrame - start >= minClauseFrames {
+                ranges.append((start, endFrame))
+            }
+        }
+
+        guard ranges.count > 1, ranges.count <= maxClauses else {
+            return [samples]
+        }
+
+        let padSamples = (sampleRate * 160) / 1000
+        return ranges.compactMap { r in
+            let s = max(0, r.start * frameSize - padSamples)
+            let e = min(samples.count, r.end * frameSize + padSamples)
+            return e > s ? Array(samples[s..<e]) : nil
+        }
+    }
+
     /// Encodes mono 16-bit PCM samples into a standard 44-byte header RIFF WAVE payload.
     public static func encodeWAV(samples: [Int16], sampleRate: Int = 16_000) -> Data {
         let numChannels: UInt16 = 1

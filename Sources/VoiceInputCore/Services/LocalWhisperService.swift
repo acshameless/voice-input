@@ -139,24 +139,38 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             return SpeechRecognitionOutcome(text: "", isFinal: false, timedOut: false)
         }
 
-        let wavData = FastPCMAudioRecorder.encodeWAV(
-            samples: samples,
-            sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
-        )
         let langCode = stateQueue.sync { sessionLanguage.whisperLanguageCode } ?? "auto"
 
+        // In Auto-Detect mode, split at natural pauses (>=280ms) so each clause gets independent
+        // Whisper language detection (prevents ZH+EN+JA+KO mixed speech collapsing into one language).
+        let clauses: [[Int16]] = (langCode == "auto")
+            ? FastPCMAudioRecorder.splitByPauses(samples: samples)
+            : [samples]
+
         do {
-            // Fast path: resident Metal-warm whisper-server with FULL pretrained audio-ctx (0)
-            // so accuracy & ZH/EN/JA/KO language detection stay at 100% peak quality.
-            if let text = try? await transcribeViaResidentServer(wavData: wavData, languageCode: langCode) {
-                return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
+            var parts: [String] = []
+            for clause in clauses {
+                let wavData = FastPCMAudioRecorder.encodeWAV(
+                    samples: clause,
+                    sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
+                )
+                let piece: String
+                if let text = try? await transcribeViaResidentServer(wavData: wavData, languageCode: langCode) {
+                    piece = text
+                } else {
+                    piece = try await transcribeViaCLI(
+                        wavData: wavData,
+                        modelPath: modelURL.path,
+                        languageCode: langCode
+                    )
+                }
+                let trimmed = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    parts.append(trimmed)
+                }
             }
-            let text = try await transcribeViaCLI(
-                wavData: wavData,
-                modelPath: modelURL.path,
-                languageCode: langCode
-            )
-            return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
+            let combined = parts.joined(separator: " ")
+            return SpeechRecognitionOutcome(text: combined, isFinal: true, timedOut: false)
         } catch {
             NSLog("VoiceInput Local Whisper failed: \(error.localizedDescription)")
             DispatchQueue.main.async { [weak self] in

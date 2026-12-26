@@ -909,6 +909,13 @@ final class VoiceInputTests: XCTestCase {
         // Pure silence trims to empty (prevents Whisper silence hallucinations)
         XCTAssertTrue(FastPCMAudioRecorder.trimSilence(samples: silence, sampleRate: 16_000).isEmpty)
 
+        // Multi-clause pause splitting (for per-clause ZH/EN/JA/KO auto language detection)
+        let clause1 = (0..<6_400).map { Int16(sin(Double($0) * 0.1) * 4000.0) } // 400ms
+        let pause = Array(repeating: Int16(0), count: 6_400)                    // 400ms pause
+        let clause2 = (0..<6_400).map { Int16(sin(Double($0) * 0.12) * 4000.0) } // 400ms
+        let clauses = FastPCMAudioRecorder.splitByPauses(samples: clause1 + pause + clause2, sampleRate: 16_000)
+        XCTAssertEqual(clauses.count, 2)
+
         // History store append, ordering, delete, clear
         let history = DictationHistoryStore(defaults: defaults)
         history.append(text: "第一条", engineLabel: "Local Whisper", languageLabel: "Auto", latencyMs: 240)

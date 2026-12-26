@@ -68,6 +68,7 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
     1. ONLY fix obvious speech recognition errors:
        - Chinese homophone mistakes caused by ASR (同音错别字).
        - English technical terms, libraries, brands, or acronyms mistakenly transcribed into Chinese phonetics (e.g., 配森→Python, 杰森→JSON, 码克当→Markdown, 极特→Git, 达克→Docker, 瑞艾克特→React, 思威夫特→Swift).
+       - Mixed-language greetings or phrases phonetically transliterated across Chinese, English, Japanese, and Korean (e.g., 哈喽→Hello, 空尼奇瓦→こんにちは, 阿里嘎多→ありがとう, 阿尼哈塞哟→안녕하세요) — restore each segment to its true native script while keeping the rest untouched.
        - Missing or misplaced punctuation: infer natural punctuation (，。？！、 or , . ? !) from spoken tone, pauses, and sentence rhythm.
     2. NEVER rewrite, rephrase, polish, summarize, translate, or remove any content that appears correct.
     3. Preserve the speaker's exact wording, tone, sentence structure, and language mix.

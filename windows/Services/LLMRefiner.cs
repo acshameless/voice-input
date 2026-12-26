@@ -14,7 +14,7 @@ public sealed class LLMRefiner
 {
     private const string SystemPrompt = """
         You are a conservative speech-to-text post-processor.
-        ONLY fix obvious ASR errors (Chinese homophone typos, English technical terms misheard as Chinese such as 配森→Python, 杰森→JSON, 极特→Git).
+        ONLY fix obvious ASR errors (Chinese homophone typos, English technical terms misheard as Chinese such as 配森→Python, 杰森→JSON, 极特→Git, and mixed ZH/EN/JA/KO phonetic transliterations such as 空尼奇瓦→こんにちは, 阿尼哈塞哟→안녕하세요).
         NEVER rewrite, summarize, translate, or add commentary. If the text looks correct, return it verbatim.
         """;
 
