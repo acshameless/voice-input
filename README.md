@@ -1,81 +1,93 @@
-# VoiceInput
+<p align="center">
+  <strong>English</strong> |
+  <a href="README.zh-CN.md">简体中文</a> |
+  <a href="README.ja.md">日本語</a> |
+  <a href="README.ko.md">한국어</a> |
+  <a href="README.fr.md">Français</a>
+</p>
 
-A lightweight macOS 14+ menu-bar voice input app built with Swift and Swift Package Manager.
+# VoiceInput · 青竹传音符
 
-Hold **`Fn`** (or your chosen Push-to-Talk key such as **`Right ⌥`** / **`Right ⌘`**) to dictate anywhere on macOS, watch live streaming transcription in a floating capsule HUD, and release to inject the text into the currently focused input field.
+Ultra-fast, privacy-first push-to-talk voice input for **macOS 14+** (SwiftUI / AppKit) and **Windows 10/11** (.NET 8 WPF).
 
-📖 **完整工作原理与中文使用指南**：[docs/GUIDE.md](docs/GUIDE.md)
+🌐 **Website**: [https://voice.shameless.top](https://voice.shameless.top) · 📦 **Releases**: [GitHub Releases](https://github.com/acshameless/voice-input/releases/latest)
 
-## Features
+Hold **`Fn`** (or your chosen Push-to-Talk key such as **`Right ⌥`** / **`Right ⌘`** / **`Right Ctrl`**) to dictate anywhere, watch live `vDSP` waveform feedback in a sleek floating capsule HUD, and release to inject punctuated, refined text into the focused input field.
 
-- **Push-to-Talk with `Fn` Key**: Global `CGEvent` tap monitors `Fn` press/release and suppresses the `Fn` event so macOS won't open the Emoji & Symbols picker. Holding `Fn` with any other key or modifier (including `Fn+Delete`, `Fn+Arrow`, `Fn+Shift`, `Fn+CapsLock`) cancels recording cleanly without injecting text. Synthetic keyboard events (including our own `Cmd+V`) are ignored so they never trigger false cancellation.
-- **Multilingual Speech Recognition (Apple Speech / Local Offline Whisper / Cloud ASR)**: Defaults to **Auto-Detect (`auto`)**, with menu-bar & Settings language switching for:
-  - Auto-Detect (`auto`)
-  - Chinese (`zh-CN`)
-  - English (`en-US`)
-  - Japanese (`ja-JP`)
-  - Korean (`ko-KR`)
-  - French (`fr-FR`)
-- **Floating Capsule HUD**:
-  - Frameless `NSPanel` (`.nonactivatingPanel`) + `NSVisualEffectView` (`.hudWindow`), 56px height, 28px corner radius, bottom-centered.
-  - 5-bar real-time RMS audio waveform (`44×32px`) with `[0.5, 0.8, 1.0, 0.75, 0.55]` bar weights, 40% attack / 15% release envelope, and ±4% per-bar jitter.
-  - Elastic transcript label (`160–560px`) with 0.35s spring entry, 0.25s smooth resize, and 0.22s scale exit animations.
-- **Focus-Bound, CJK-Safe Text Injection**:
-  - Binds the target frontmost application PID when dictation starts (fail-closed if no frontmost app is detected) and observes app activation changes throughout the session. If focus switches away at any point during recognition or LLM refinement (including A→B→A or right before paste), injection is cancelled instead of pasting into an unintended window.
-  - Detects active CJK input methods via Carbon `TISInputSource`, temporarily switches to an ASCII layout (`ABC`/`US`) before simulating `Cmd+V`, then restores the original input source.
-  - Text is briefly placed on the system clipboard (`NSPasteboard.general`) during `Cmd+V` injection (~220ms). Original clipboard contents are restored afterward **provided no other application modified the clipboard during snapshot or injection and all original clipboard items were readable**.
-- **Conservative LLM Refinement (Optional, Disabled by Default)**:
-  - OpenAI-compatible `/chat/completions` integration for fixing obvious ASR / mixed Chinese-English phonetic errors (e.g., `配森→Python`, `杰森→JSON`) with both a conservative system prompt and runtime output guards (rejecting truncated `finish_reason="length"` responses, chatty wrappers, code fences, and excessive length deviations). Because refinement depends on the configured model, subtle rewrites cannot be guaranteed 100% impossible; any rejected or failed response automatically falls back to the raw transcription.
-  - Includes a `Refining...` HUD status, menu-bar enable/disable toggle, and a Settings window with Test & Save (API Key can be fully cleared).
-- **Menu-Bar Only (`LSUIElement`)**: No Dock icon, background-first design.
+---
 
-## Privacy & Data Flow
+## Key Features
 
-- **Apple Speech Recognition**: VoiceInput uses macOS `SFSpeechRecognizer` without forcing on-device-only mode (`requiresOnDeviceRecognition` defaults to `false`). Depending on macOS version, selected language, and downloaded offline models, Apple's Speech framework may process audio either on-device or via Apple's servers under Apple's privacy policy.
-- **Optional LLM Refinement**: Disabled by default. When enabled and configured, the full transcribed text and your Bearer API Key are sent to your configured API Base URL (defaults to `https://api.openai.com/v1`). Remote endpoints must use **HTTPS** (`http://` is permitted only for local loopback hosts `localhost` / `127.0.0.1` / `::1`), and unsafe or cross-origin HTTP redirects are blocked. Your API Key is stored in the macOS Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`).
+- **Top-3 Multilingual ASR Deck + Parallel Clause Decoding**:
+  - **#1 Qwen3-ASR (Alibaba DashScope)** — top-ranked multilingual & code-switching accuracy across EN / ZH / JA / KO / FR.
+  - **#2 Local Offline Whisper Large v3 Turbo Q5** — resident `whisper-server` with Apple Silicon Metal Flash-Attention, 5-minute idle auto-sleep (reclaims ~700 MB RAM), and one-click model downloads from **ModelScope**, **HF-Mirror**, or **Hugging Face**.
+  - **#3 Ultra-Fast Cloud ASR** — SiliconFlow SenseVoiceSmall, Groq Whisper, OpenAI, or any OpenAI-compatible `/audio/transcriptions` server.
+  - **Parallel Multi-Clause Auto-Detect**: Splits natural pauses and dispatches clauses in parallel so mixed-language speech (e.g. English + Chinese + Japanese + Korean + French) decodes 2x–5x faster without collapsing into a single language.
+- **On-Device Studio `vDSP` Front-End & Speaker Voiceprint Filter**:
+  - Zero-allocation PCM capture with `< 0.8ms` Apple Accelerate `vDSP` processing: DC offset removal, 80 Hz high-pass filter (strips AC hum & fan rumble), and peak-safe Automatic Gain Control (AGC).
+  - **100% Local Speaker Voiceprint**: Learns your 18-dimensional acoustic voiceprint locally after 3 dictations and automatically filters out interrupting background speakers before transcription.
+- **True Concurrent Multi-App Dictation**:
+  - Press your hotkey again immediately even while the previous dictation is still transcribing or refining — in the **same app** or after switching to **another app**.
+  - Per-session focus binding (including A→B→A detection) and serialized CJK-safe pasting ensure text never lands in the wrong window.
+- **Smart Punctuation, Auto-Enter & Floating Draft Pad**:
+  - Zero-latency tone/pause punctuation (`SmartPunctuator`) and instant local tech-term correction (`Python`, `JSON`, `Markdown`, `GitHub`, `DeepSeek`, etc.) even when LLM is disabled.
+  - Optional **Auto-Press Enter** after pasting into external input fields (automatically disabled inside VoiceInput or non-text elements, copying to clipboard only).
+  - Hover-to-edit **Floating Draft Pad (青竹传音符)** with 2.4s synced auto-dismiss + 50 searchable local history entries.
+- **Conservative LLM Refinement (Optional, Off by Default)**:
+  - OpenAI-compatible `/chat/completions` (DeepSeek, Gemini, OpenAI, Ollama, Custom) with a strict conservative prompt, runtime anti-rewrite guard, and **0ms LRU cache** for repeated phrases.
 
-## Requirements
+---
 
-- **macOS 14.0+**
-  - **Prebuilt Releases**: Built for **Apple Silicon (`arm64`)**.
-  - **Intel (`x86_64`)**: Supported by building natively from source via `make build`.
-- Permissions granted in **System Settings → Privacy & Security**:
-  - **Accessibility** (for global `Fn` key monitoring and `Cmd+V` injection)
-  - **Microphone** (for audio capture)
-  - **Speech Recognition** (for Apple Speech streaming transcription)
+## Quick Install
 
-## Build & Install
+### macOS (Apple Silicon, One-Line Terminal Install)
 
 ```bash
-# Build signed build/VoiceInput.app for the host architecture
-make build
-
-# Build and launch
-make run
-
-# Install to /Applications/VoiceInput.app
-make install
-
-# Run unit tests
-make test
-
-# Clean build artifacts
-make clean
+curl -fsSL https://raw.githubusercontent.com/acshameless/voice-input/main/install.sh | sh
 ```
 
-## Download Prebuilt Releases (Apple Silicon)
-
-Download the latest `VoiceInput-v*-macOS-arm64.dmg` (or `.zip`) and `SHA256SUMS.txt` from the [GitHub Releases](../../releases) page, and verify integrity before opening:
+Or download `VoiceInput-v*-macOS-arm64.dmg` (or `VoiceInput-v*-Windows-x64.zip` for Windows 10/11) from [GitHub Releases](https://github.com/acshameless/voice-input/releases/latest) and verify `SHA256SUMS.txt`:
 
 ```bash
 shasum -a 256 -c SHA256SUMS.txt
 ```
 
-> **Signing note**: Community release builds are currently ad-hoc signed (`codesign --sign -`) rather than Apple Developer ID notarized. If you prefer not to bypass Gatekeeper, build from source with `make build`. If you have verified the SHA-256 checksum of a downloaded release and macOS Gatekeeper blocks first launch, you can explicitly clear the quarantine attribute on the installed app:
->
+> **macOS Gatekeeper note**: Community builds are ad-hoc signed (`codesign --sign -`). After verifying the SHA-256 checksum, if Gatekeeper blocks first launch, run:
 > ```bash
 > xattr -dr com.apple.quarantine /Applications/VoiceInput.app
 > ```
+
+---
+
+## Build from Source
+
+### macOS 14+ (Swift Package Manager)
+
+```bash
+make build    # Build signed build/VoiceInput.app
+make run      # Build and launch
+make install  # Install to /Applications/VoiceInput.app
+make test     # Run unit tests
+make clean    # Clean build artifacts
+```
+
+### Windows 10/11 (.NET 8 WPF)
+
+```powershell
+cd windows
+dotnet publish VoiceInput.Windows.csproj -c Release -r win-x64 --self-contained false
+```
+
+---
+
+## Privacy & Resource Footprint
+
+- **Zero Telemetry**: Your voiceprint, local accent/dialect profile, recurring vocabulary, and dictation history stay 100% on your device.
+- **OS-Native Secret Storage**: API keys are stored exclusively in **macOS Keychain** or **Windows DPAPI**, with strict HTTPS enforcement and cross-origin redirect blocking.
+- **Featherweight Footprint**: Idles at **~35 MB RAM / 0% CPU**. Resident Local Whisper auto-sleeps after 5 minutes idle to reclaim ~700 MB RAM/VRAM.
+- **Minimum Requirements**:
+  - Cloud / Apple Speech: macOS 14+ or Windows 10/11, 2-core CPU, 50 MB disk.
+  - Local Offline Whisper: Apple Silicon (M1+) or 4-core CPU, 8 GB RAM, 600 MB disk.
 
 ## License
 

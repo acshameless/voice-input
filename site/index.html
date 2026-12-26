@@ -1,13 +1,13 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>青竹传音符 · VoiceInput — 青竹小轩，念起成章</title>
-  <meta name="description" content="取意《凡人修仙传》韩立「青竹小轩」之清雅与「传音符」之灵韵，为 macOS 与 Windows 打造的轻量极速语音输入：按住传音、智能语气标点、切窗暂存青竹传音符，支持千问 Qwen3-ASR 与本地离线 Whisper。">
+  <title>VoiceInput · 青竹传音符 — Speak Naturally, Type Effortlessly</title>
+  <meta name="description" content="Ultra-fast, privacy-first push-to-talk voice input for macOS & Windows. Powered by Qwen3-ASR, local offline Whisper (Metal), on-device speaker voiceprint filtering, concurrent multi-app dictation, and smart punctuation.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Serif+JP:wght@500;600;700&family=Noto+Serif+KR:wght@500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%230D352E' stroke='%23C69A4B' stroke-width='2'/%3E%3Cg fill='%23E7C983'%3E%3Crect x='14' y='24' width='5' height='16' rx='2.5'/%3E%3Crect x='22' y='18' width='5' height='28' rx='2.5'/%3E%3Crect x='30' y='13' width='5' height='38' rx='2.5'/%3E%3Crect x='38' y='19' width='5' height='26' rx='2.5'/%3E%3Crect x='46' y='23' width='5' height='18' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
   <style>
     :root {
@@ -27,8 +27,8 @@
       --status-red: #E5484D;
       --status-green: #2FA866;
 
-      --font-display: 'Cormorant Garamond', 'Noto Serif SC', Georgia, serif;
-      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+      --font-display: 'Cormorant Garamond', 'Noto Serif SC', 'Noto Serif JP', 'Noto Serif KR', Georgia, serif;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans', 'Apple SD Gothic Neo', sans-serif;
 
       --text-heading: clamp(1.875rem, 3.4vw, 2.75rem);
       --text-body: 1.0625rem;
@@ -101,7 +101,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 24px;
+      gap: 20px;
     }
 
     .brand {
@@ -113,6 +113,7 @@
       font-weight: 700;
       letter-spacing: 0.01em;
       color: var(--ivory);
+      white-space: nowrap;
     }
 
     .brand-mark {
@@ -127,10 +128,16 @@
       flex-shrink: 0;
     }
 
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+    }
+
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 30px;
+      gap: 26px;
       list-style: none;
     }
 
@@ -139,10 +146,41 @@
       font-weight: 500;
       color: var(--ivory-muted);
       transition: color 160ms var(--ease-out);
+      white-space: nowrap;
     }
 
     .nav-links a:hover {
       color: var(--gold-bright);
+    }
+
+    /* Language Selector */
+    .lang-select {
+      appearance: none;
+      -webkit-appearance: none;
+      background-color: rgba(198, 154, 75, 0.12);
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23DFBA72' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+      background-repeat: no-repeat;
+      background-position: right 10px center;
+      color: var(--gold-bright);
+      border: 1px solid rgba(223, 186, 114, 0.45);
+      border-radius: 999px;
+      padding: 6px 28px 6px 12px;
+      font-family: var(--font-sans);
+      font-size: 0.8125rem;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+      transition: background-color 160ms var(--ease-out), border-color 160ms var(--ease-out);
+    }
+
+    .lang-select:hover, .lang-select:focus {
+      background-color: rgba(198, 154, 75, 0.24);
+      border-color: var(--gold-bright);
+    }
+
+    .lang-select option {
+      background-color: var(--emerald-deep);
+      color: var(--ivory);
     }
 
     /* Hero: Full-Bleed Venetian Emerald Secession Salon */
@@ -158,7 +196,7 @@
 
     .hero h1 {
       font-family: var(--font-display);
-      font-size: clamp(2.25rem, 6.8vw, 5.5rem);
+      font-size: clamp(2.25rem, 6.4vw, 5.2rem);
       font-weight: 600;
       line-height: 1.08;
       letter-spacing: -0.02em;
@@ -170,7 +208,7 @@
     .hero-copy {
       font-size: var(--text-body);
       color: var(--ivory-muted);
-      max-width: 44ch;
+      max-width: 54ch;
       margin: 0 auto 30px;
     }
 
@@ -386,7 +424,7 @@
     }
 
     .salon-head {
-      max-width: 56ch;
+      max-width: 58ch;
       margin-bottom: 48px;
     }
 
@@ -542,13 +580,6 @@
     }
 
     /* Privacy & Direct Install */
-    .two-col {
-      display: grid;
-      grid-template-columns: 1.1fr 1fr;
-      gap: 56px;
-      align-items: start;
-    }
-
     .clean-list {
       list-style: none;
       display: flex;
@@ -641,7 +672,7 @@
 
     .closing-band p {
       color: var(--ivory-muted);
-      max-width: 46ch;
+      max-width: 52ch;
       margin: 0 auto 30px;
     }
 
@@ -679,6 +710,7 @@
     .footer-links {
       display: flex;
       gap: 24px;
+      flex-wrap: wrap;
     }
 
     .footer-links a:hover {
@@ -688,7 +720,6 @@
     @media (max-width: 920px) {
       .atelier-grid,
       .folio-grid,
-      .two-col,
       .pipeline {
         grid-template-columns: 1fr;
       }
@@ -702,23 +733,32 @@
         height: 60px;
       }
       .header-inner {
-        gap: 10px;
+        gap: 8px;
       }
       .brand {
         font-size: 1.05rem;
         gap: 8px;
-        white-space: nowrap;
       }
       .brand-mark {
         width: 24px;
         height: 24px;
       }
+      .header-right {
+        gap: 10px;
+      }
       .nav-links {
-        gap: 12px;
+        gap: 10px;
       }
       .nav-links a {
-        font-size: 0.8125rem;
-        white-space: nowrap;
+        font-size: 0.8rem;
+      }
+      .nav-links li:nth-child(1),
+      .nav-links li:nth-child(3) {
+        display: none;
+      }
+      .lang-select {
+        padding: 5px 24px 5px 10px;
+        font-size: 0.75rem;
       }
       .hero {
         padding: 86px 0 54px;
@@ -836,13 +876,6 @@
       }
     }
 
-    @media (max-width: 400px) {
-      .nav-links li:nth-child(1),
-      .nav-links li:nth-child(3) {
-        display: none;
-      }
-    }
-
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
       .hud-dot.pulsing { animation: none; }
@@ -853,7 +886,7 @@
 <body>
   <header class="site-header" id="siteHeader">
     <div class="container header-inner">
-      <a href="#" class="brand" aria-label="VoiceInput 首页">
+      <a href="#" class="brand" aria-label="VoiceInput Home">
         <span class="brand-mark" aria-hidden="true">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
             <rect x="2" y="9" width="2.6" height="6" rx="1.3" fill="#DFBA72"/>
@@ -863,36 +896,45 @@
             <rect x="19.4" y="8.5" width="2.6" height="7" rx="1.3" fill="#DFBA72"/>
           </svg>
         </span>
-        青竹传音符 · VoiceInput
+        <span data-i18n="brand">VoiceInput</span>
       </a>
-      <nav aria-label="主导航">
-        <ul class="nav-links">
-          <li><a href="#atelier">体验</a></li>
-          <li><a href="#craft">特性</a></li>
-          <li><a href="#privacy">隐私</a></li>
-          <li><a href="#download">下载</a></li>
-        </ul>
-      </nav>
+      <div class="header-right">
+        <nav aria-label="Main Navigation">
+          <ul class="nav-links">
+            <li><a href="#atelier" data-i18n="nav_demo">Demo</a></li>
+            <li><a href="#craft" data-i18n="nav_features">Features</a></li>
+            <li><a href="#privacy" data-i18n="nav_privacy">Privacy</a></li>
+            <li><a href="#download" data-i18n="nav_download">Download</a></li>
+          </ul>
+        </nav>
+        <select id="langSelect" class="lang-select" aria-label="Language">
+          <option value="en">EN</option>
+          <option value="zh">中文</option>
+          <option value="ja">日本語</option>
+          <option value="ko">한국어</option>
+          <option value="fr">FR</option>
+        </select>
+      </div>
     </div>
   </header>
 
   <main>
     <section class="hero">
       <div class="container">
-        <h1>青竹凝声，念起成章</h1>
-        <p class="hero-copy">取意韩立「青竹小轩」之清雅与「传音符」之灵韵，为 macOS 与 Windows 打造的极速语音输入法器。按住即录、智能语气标点、切窗自动暂存「青竹传音符」，内置千问 Qwen3-ASR、本地离线 Whisper 与极速云端三宗引擎。</p>
+        <h1 data-i18n="hero_title">Speak Naturally, Type Effortlessly</h1>
+        <p class="hero-copy" data-i18n="hero_copy">Ultra-fast, privacy-first push-to-talk voice input for macOS &amp; Windows. Hold to dictate with concurrent multi-app support, on-device speaker voiceprint filtering, studio vDSP audio enhancement, smart punctuation, and Top-3 multilingual ASR engines (Qwen3-ASR, Local Metal Whisper, SenseVoice).</p>
         <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-          <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-            下载 macOS 版 (.dmg)
+          <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener" data-i18n="btn_mac">
+            Download for macOS (.dmg)
           </a>
-          <a class="btn-gold" style="background:transparent; color:var(--gold-bright); border:1px solid var(--gold);" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-            下载 Windows 版 (.zip)
+          <a class="btn-gold" style="background:transparent; color:var(--gold-bright); border:1px solid var(--gold);" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener" data-i18n="btn_win">
+            Download for Windows (.zip)
           </a>
         </div>
 
         <div class="hero-frame">
           <div class="hero-artwork-wrap">
-            <img class="hero-artwork" src="assets/hero-secession.jpg" alt="维也纳分离派金色五柱声波艺术主视觉">
+            <img class="hero-artwork" src="assets/hero-secession.jpg" alt="Vienna Secession emerald and gold acoustic waveform artwork">
             <div class="hud-capsule" id="hudCapsule" aria-live="polite">
               <span class="hud-dot" id="hudDot"></span>
               <div class="hud-waveform" id="hudWaveform" aria-hidden="true">
@@ -907,10 +949,10 @@
           </div>
 
           <div class="hero-stage-bar">
-            <div class="stage-preview-text muted" id="stagePreview">按住右侧按钮，现场体验实时声波悬浮胶囊与中英混说纠错。</div>
+            <div class="stage-preview-text muted" id="stagePreview" data-i18n="stage_prompt">Hold the button on the right to preview the live waveform capsule and conservative AI refinement.</div>
             <div class="stage-actions">
-              <span class="stage-status-note" id="stageStatus">拼音输入法 · 待机</span>
-              <button type="button" class="hold-key" id="holdDemoBtn">按住试听</button>
+              <span class="stage-status-note" id="stageStatus" data-i18n="status_idle">IME Ready · Standby</span>
+              <button type="button" class="hold-key" id="holdDemoBtn" data-i18n="hold_btn">Hold to Demo</button>
             </div>
           </div>
         </div>
@@ -920,34 +962,34 @@
     <section class="salon" id="atelier">
       <div class="container atelier-grid">
         <div class="atelier-art">
-          <img src="assets/craft-atelier.jpg" alt="维也纳书桌与金色声波纹样插画" loading="lazy">
+          <img src="assets/craft-atelier.jpg" alt="Minimalist desk and golden soundwave illustration" loading="lazy">
         </div>
 
         <div>
           <div class="salon-head" style="margin-bottom: 24px;">
-            <h2>三宗至宝引擎，听得懂混说也守得住原话</h2>
-            <p>支持 Auto-Detect 自动识别中/英/日/韩/法语，依停顿与语气自动补全标点；窗口切换自动暂存「青竹传音符」，绝不丢字。</p>
+            <h2 data-i18n="atelier_title">Top-3 Multilingual Engines That Preserve Your Voice</h2>
+            <p data-i18n="atelier_sub">Auto-Detect seamlessly handles English, Chinese, Japanese, Korean, and French — even mixed in one breath — with parallel clause inference and smart tone punctuation.</p>
           </div>
 
-          <div class="segmented" role="radiogroup" aria-label="听写场景切换">
+          <div class="segmented" role="radiogroup" aria-label="Dictation Scenario">
             <input type="radio" name="scenario" id="sc-mixed" value="mixed" checked>
-            <label for="sc-mixed">中英混说</label>
+            <label for="sc-mixed" data-i18n="sc_mixed_lbl">Code-Switching</label>
             <input type="radio" name="scenario" id="sc-zh" value="zh">
-            <label for="sc-zh">纯中文直出</label>
+            <label for="sc-zh" data-i18n="sc_direct_lbl">Instant Direct</label>
             <input type="radio" name="scenario" id="sc-multi" value="multi">
-            <label for="sc-multi">五语切换</label>
+            <label for="sc-multi" data-i18n="sc_multi_lbl">5 Languages</label>
           </div>
 
           <div class="comparison-stack">
             <div class="comparison-row">
-              <h3>原始语音转写</h3>
-              <p id="scInput">今天下午用配森写一个解析杰森数据的脚本，顺便提交到极特仓库。</p>
+              <h3 data-i18n="sc_raw_hdr">Raw Speech Transcript</h3>
+              <p id="scInput">Let's write a python script to parse the jason payload and push it to get hub.</p>
             </div>
             <div class="comparison-row">
-              <h3>最终注入光标处</h3>
-              <p id="scOutput">今天下午用 Python 写一个解析 JSON 数据的脚本，顺便提交到 Git 仓库。</p>
+              <h3 data-i18n="sc_final_hdr">Injected at Cursor</h3>
+              <p id="scOutput">Let's write a Python script to parse the JSON payload and push it to GitHub.</p>
             </div>
-            <p class="comparison-note" id="scNote">开启 LLM 保守纠错后仅修同音错字与英文技术词；遇到网络异常、截断或过度改写自动回退原始转写。</p>
+            <p class="comparison-note" id="scNote">Conservative LLM refinement fixes only obvious ASR homophones and tech terms — never rewriting your wording, with instant fallback on errors.</p>
           </div>
         </div>
       </div>
@@ -956,26 +998,26 @@
     <section class="salon" id="craft">
       <div class="container">
         <div class="salon-head">
-          <h2>克制、敏锐、恰如其分的双端桌面工艺</h2>
-          <p>macOS 原生 SwiftUI / AppKit 与 Windows 10/11 原生 .NET 8 WPF 双端同源，极低内存与零阻塞秒启。</p>
+          <h2 data-i18n="craft_title">Native Craftsmanship Across macOS &amp; Windows</h2>
+          <p data-i18n="craft_sub">Built natively in SwiftUI / AppKit for macOS 14+ and .NET 8 WPF for Windows 10/11 — ~35 MB idle RAM, zero-blocking key-down, and blazing speed.</p>
         </div>
 
         <div class="folio-grid">
           <div class="folio-item">
-            <h3>三宗至宝引擎 · 魔搭 / HF 镜像一键下载</h3>
-            <p>内置榜单前三多语种引擎：千问 Qwen3-ASR（中英日韩混说榜首）、本地离线 Whisper Large v3 Turbo（Apple Silicon Metal Flash-Attn 加速 + 魔搭/HF-Mirror/Hugging Face 三源下载）、SenseVoice / Groq 极速云端。</p>
+            <h3 data-i18n="f1_title">Top-3 ASR Deck &amp; Parallel Clause Decoding</h3>
+            <p data-i18n="f1_body">Switch freely between Alibaba Qwen3-ASR (#1 multilingual code-switching), Local Offline Whisper Large v3 Turbo (Apple Silicon Metal Flash-Attn + ModelScope / HF-Mirror / Hugging Face download), and SenseVoice / Groq Cloud. Multi-clause sentences decode in parallel for 2x–5x faster results.</p>
           </div>
           <div class="folio-item">
-            <h3>预热秒启 · 46px 祖母绿烫金悬浮胶囊</h3>
-            <p>后台预热音频图 + Accelerate vDSP SIMD 声波计算，按住热键 16ms 弹出 46px 胶囊，随时按 ESC 取消转录；30fps 平滑渲染兼顾极低功耗与无障碍适配。</p>
+            <h3 data-i18n="f2_title">On-Device Speaker Voiceprint &amp; Studio vDSP</h3>
+            <p data-i18n="f2_body">A 100% local Apple Accelerate vDSP front-end removes DC offset, strips 80 Hz rumble, applies peak-safe AGC, and learns your 18-D vocal fingerprint after 3 dictations to automatically drop interrupting background speakers.</p>
           </div>
           <div class="folio-item">
-            <h3>智能语气标点 + 松手自动回车发送</h3>
-            <p>零延迟依停顿与语气补全「，。？！」，聚焦外部输入框时自动粘贴并发送回车；非输入框或软件内仅复制剪贴板，胶囊同步清晰提示。</p>
+            <h3 data-i18n="f3_title">Concurrent Multi-App Dictation &amp; Auto-Enter</h3>
+            <p data-i18n="f3_body">Press your hotkey again immediately even while the previous dictation is still transcribing or refining — in the same app or after switching apps. Focus-bound CJK-safe paste with optional Auto-Enter keeps every word in the right window.</p>
           </div>
           <div class="folio-item">
-            <h3>青竹传音符 · 切窗不丢字 &amp; 本机语音画像</h3>
-            <p>内置可编辑/可删除「青竹传音符」与 50 条可搜索历史记录（2.4s 同步淡出、悬停暂停）；100% 本地学习个人高频词与英/美/澳/粤/川渝口音，闲置 5 分钟自动休眠释放 ~700 MB 内存。</p>
+            <h3 data-i18n="f4_title">Smart Punctuation, Draft Pad &amp; 0ms LLM Cache</h3>
+            <p data-i18n="f4_body">Zero-latency tone punctuation, instant local tech-term correction, 0ms LRU cache for repeated LLM phrases, and a hover-to-edit Floating Draft Pad (青竹传音符) with 50 searchable history entries so nothing is ever lost.</p>
           </div>
         </div>
       </div>
@@ -984,30 +1026,30 @@
     <section class="salon">
       <div class="container">
         <div class="salon-head">
-          <h2>从按键到落字的五步声学管线</h2>
-          <p>零分配音频回调、纯整数 VAD 静音裁剪、满血 GPU 推理与严格焦点安全守卫。</p>
+          <h2 data-i18n="pipe_title">Five-Stage Zero-Lag Acoustic Pipeline</h2>
+          <p data-i18n="pipe_sub">Pre-warmed audio graphs, SIMD DSP enhancement, parallel inference, and fail-closed focus safety.</p>
         </div>
 
         <div class="pipeline">
           <div class="pipe-step">
-            <h3>预热事件捕获</h3>
-            <p>全局热键（Fn / Option / Ctrl）毫秒响应，预热音频图 0 阻塞弹出胶囊，ESC 随时中止。</p>
+            <h3 data-i18n="p1_t">1. Instant Capture</h3>
+            <p data-i18n="p1_b">Global push-to-talk hotkey (Fn / Option / Ctrl) opens the 46px capsule in 16ms with live timer; press ESC anytime to cancel.</p>
           </div>
           <div class="pipe-step">
-            <h3>零分配采集 + VAD</h3>
-            <p>vDSP SIMD 实时计算声波，保留 85ms 尾音与 350ms 柔和留白，整数 VAD 剔除纯静音。</p>
+            <h3 data-i18n="p2_t">2. vDSP &amp; Voiceprint</h3>
+            <p data-i18n="p2_b">Zero-alloc PCM tap, 80 Hz high-pass, peak-safe AGC, integer VAD trimming, and local speaker voiceprint filtering.</p>
           </div>
           <div class="pipe-step">
-            <h3>三宗引擎 + 智能标点</h3>
-            <p>Qwen3-ASR / 常驻 Metal Whisper / SenseVoice 自动识别多语种并补全语气标点。</p>
+            <h3 data-i18n="p3_t">3. Parallel ASR</h3>
+            <p data-i18n="p3_b">Multi-clause parallel decoding via resident Metal Whisper, Qwen3-ASR, or SenseVoice with hallucination stripping.</p>
           </div>
           <div class="pipe-step">
-            <h3>保守纠错 + 本地画像</h3>
-            <p>可选 DeepSeek / Gemini / OpenAI / Ollama 结合本机词库与口音画像修正同音错字。</p>
+            <h3 data-i18n="p4_t">4. Fast Refine</h3>
+            <p data-i18n="p4_b">Instant local term fixer + optional conservative LLM (DeepSeek / Gemini / OpenAI / Ollama) with 0ms LRU cache.</p>
           </div>
           <div class="pipe-step">
-            <h3>安全注入 + 自动回车</h3>
-            <p>外部输入框自动 CJK 切源粘贴并回车发送；切窗或非输入框自动存剪贴板与青竹传音符。</p>
+            <h3 data-i18n="p5_t">5. Safe Inject</h3>
+            <p data-i18n="p5_b">CJK-safe paste + optional Auto-Enter into external inputs; window switch or non-text focus saves safely to clipboard &amp; Draft Pad.</p>
           </div>
         </div>
       </div>
@@ -1016,39 +1058,44 @@
     <section class="salon" id="privacy">
       <div class="container">
         <div class="salon-head" style="margin-bottom: 24px;">
-          <h2>透明的数据边界与原生安全</h2>
-          <p>所有敏感配置与外发路径保持克制、明晰，无隐藏遥测。</p>
+          <h2 data-i18n="priv_title">Transparent Privacy &amp; Featherweight Footprint</h2>
+          <p data-i18n="priv_sub">Every secret and audio path stays under your control — zero telemetry, zero hidden uploads.</p>
         </div>
         <ul class="clean-list">
-          <li><strong>本机自适应语音记忆</strong>：高频词、专有名词、地区口音（英/美/澳/粤/川渝等）与语气特征 100% 仅保存在本机，越说越准且绝不上传云端。</li>
-          <li><strong>极低资源占用（5 分钟自动休眠）</strong>：待机仅占约 <strong>35 MB 内存 / 0% CPU</strong>；本地离线 Whisper 闲置 5 分钟自动休眠释放约 700 MB 显存与内存。</li>
-          <li><strong>基础配置要求</strong>：云端 / Apple Speech 模式需 macOS 14+ 或 Windows 10+、双核 CPU、50 MB 硬盘；本地离线 Whisper 推荐 Apple Silicon (M1+) 或 4 核 CPU、8 GB+ 内存、600 MB 硬盘。</li>
-          <li><strong>Keychain / DPAPI 加密存储</strong>：API Key 仅存于系统钥匙串或 Windows DPAPI，强制 HTTPS 与防重定向。</li>
+          <li data-i18n-html="priv_1"><strong>100% On-Device Voiceprint &amp; Vocabulary</strong>: Your acoustic speaker fingerprint, recurring technical terms, and accent profile live strictly on your machine and are never uploaded.</li>
+          <li data-i18n-html="priv_2"><strong>Featherweight Footprint (5-Min Auto-Sleep)</strong>: Idles at ~<strong>35 MB RAM / 0% CPU</strong>; resident Local Whisper automatically sleeps after 5 minutes idle to reclaim ~700 MB VRAM/RAM.</li>
+          <li data-i18n-html="priv_3"><strong>System Requirements</strong>: macOS 14+ or Windows 10/11 (2-core CPU, 50 MB disk for Cloud/Apple Speech; Apple Silicon M1+ or 4-core CPU, 8 GB RAM, 600 MB disk for Local Whisper).</li>
+          <li data-i18n-html="priv_4"><strong>OS-Native Secret Storage</strong>: API keys are encrypted in macOS Keychain or Windows DPAPI, with strict HTTPS enforcement and cross-origin redirect blocking.</li>
         </ul>
       </div>
     </section>
 
     <section class="closing-band" id="download">
       <div class="container">
-        <h2>下载安装包，开箱即用</h2>
-        <p>免费开源（MIT 协议）。macOS 拖入 Applications 即可运行，Windows 解压即用；亦支持终端一行命令直接安装。</p>
+        <h2 data-i18n="dl_title">Download &amp; Start Dictating in Seconds</h2>
+        <p data-i18n="dl_sub">Free &amp; open source (MIT License). Drag to Applications on macOS, unzip on Windows, or install with a single terminal command.</p>
         <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-          <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-            下载 macOS 版 (.dmg)
+          <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener" data-i18n="btn_mac">
+            Download for macOS (.dmg)
           </a>
-          <a class="btn-gold" style="background:transparent; color:var(--gold-bright); border:1px solid var(--gold);" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-            下载 Windows 版 (.zip)
+          <a class="btn-gold" style="background:transparent; color:var(--gold-bright); border:1px solid var(--gold);" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener" data-i18n="btn_win">
+            Download for Windows (.zip)
           </a>
         </div>
         <div class="install-box" style="max-width: 720px; margin: 28px auto 0; text-align: left;">
           <div class="install-head">
-            <span>macOS 终端一行命令直接安装（自动校验 SHA-256）</span>
-            <button type="button" class="copy-trigger" id="copyCmdBtn">复制命令</button>
+            <span data-i18n="install_lbl">macOS One-Line Terminal Install (auto SHA-256 verified)</span>
+            <button type="button" class="copy-trigger" id="copyCmdBtn" data-i18n="copy_btn">Copy Command</button>
           </div>
           <pre class="install-code" id="installCode">curl -fsSL https://raw.githubusercontent.com/acshameless/voice-input/main/install.sh | sh</pre>
         </div>
         <p class="closing-meta">
-          适用于 macOS 14.0+ (Apple Silicon) &amp; Windows 10/11 · <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">中文使用指南</a> · <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 仓库</a>
+          <span data-i18n="meta_platforms">macOS 14.0+ (Apple Silicon) &amp; Windows 10/11</span> ·
+          <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub</a> ·
+          <a href="https://github.com/acshameless/voice-input/blob/main/README.zh-CN.md" target="_blank" rel="noopener">中文文档</a> ·
+          <a href="https://github.com/acshameless/voice-input/blob/main/README.ja.md" target="_blank" rel="noopener">日本語</a> ·
+          <a href="https://github.com/acshameless/voice-input/blob/main/README.ko.md" target="_blank" rel="noopener">한국어</a> ·
+          <a href="https://github.com/acshameless/voice-input/blob/main/README.fr.md" target="_blank" rel="noopener">Français</a>
         </p>
       </div>
     </section>
@@ -1056,51 +1103,437 @@
 
   <footer class="site-footer">
     <div class="container footer-inner">
-      <span>VoiceInput · MIT License</span>
+      <span>VoiceInput · 青竹传音符 · MIT License</span>
       <div class="footer-links">
         <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/acshameless/voice-input/releases" target="_blank" rel="noopener">Releases</a>
-        <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>
+        <a href="https://github.com/acshameless/voice-input/blob/main/README.md" target="_blank" rel="noopener">English</a>
+        <a href="https://github.com/acshameless/voice-input/blob/main/README.zh-CN.md" target="_blank" rel="noopener">中文</a>
+        <a href="https://github.com/acshameless/voice-input/blob/main/README.ja.md" target="_blank" rel="noopener">日本語</a>
+        <a href="https://github.com/acshameless/voice-input/blob/main/README.ko.md" target="_blank" rel="noopener">한국어</a>
+        <a href="https://github.com/acshameless/voice-input/blob/main/README.fr.md" target="_blank" rel="noopener">Français</a>
       </div>
     </div>
   </footer>
 
   <script>
     (function () {
+      const i18n = {
+        en: {
+          htmlLang: 'en',
+          pageTitle: 'VoiceInput · 青竹传音符 — Speak Naturally, Type Effortlessly',
+          brand: 'VoiceInput',
+          nav_demo: 'Demo', nav_features: 'Features', nav_privacy: 'Privacy', nav_download: 'Download',
+          hero_title: 'Speak Naturally, Type Effortlessly',
+          hero_copy: 'Ultra-fast, privacy-first push-to-talk voice input for macOS & Windows. Hold to dictate with concurrent multi-app support, on-device speaker voiceprint filtering, studio vDSP audio enhancement, smart punctuation, and Top-3 multilingual ASR engines (Qwen3-ASR, Local Metal Whisper, SenseVoice).',
+          btn_mac: 'Download for macOS (.dmg)',
+          btn_win: 'Download for Windows (.zip)',
+          stage_prompt: 'Hold the button on the right to preview the live waveform capsule and conservative AI refinement.',
+          status_idle: 'IME Ready · Standby',
+          status_rec: 'Recording · Live vDSP',
+          status_ref: 'AI Refining…',
+          status_paste: 'ABC (Safe Paste)',
+          status_done: 'Inserted (190ms)',
+          hold_btn: 'Hold to Demo',
+          hud_done: '✓ Inserted (190ms) · ⌘V',
+          stream_steps: [
+            "Let's write",
+            "Let's write a python",
+            "Let's write a python script",
+            "Let's write a python script to parse jason",
+            "Let's write a python script to parse jason data"
+          ],
+          final_refined: "Let's write a Python script to parse JSON data.",
+          atelier_title: 'Top-3 Multilingual Engines That Preserve Your Voice',
+          atelier_sub: 'Auto-Detect seamlessly handles English, Chinese, Japanese, Korean, and French — even mixed in one breath — with parallel clause inference and smart tone punctuation.',
+          sc_mixed_lbl: 'Code-Switching', sc_direct_lbl: 'Instant Direct', sc_multi_lbl: '5 Languages',
+          sc_raw_hdr: 'Raw Speech Transcript', sc_final_hdr: 'Injected at Cursor',
+          scenarios: {
+            mixed: {
+              input: "Let's write a python script to parse the jason payload and push it to get hub.",
+              output: "Let's write a Python script to parse the JSON payload and push it to GitHub.",
+              note: 'Conservative LLM refinement fixes only obvious ASR homophones and tech terms — never rewriting your wording, with instant fallback on errors.'
+            },
+            zh: {
+              input: 'Sync the release checklist at 10 AM tomorrow and ship right after final QA',
+              output: 'Sync the release checklist at 10 AM tomorrow and ship right after final QA.',
+              note: 'With LLM off, instant local term correction + SmartPunctuator deliver zero-network-wait dictation in milliseconds.'
+            },
+            multi: {
+              input: 'Auto-Detect · English / 中文 / 日本語 / 한국어 / Français',
+              output: 'Hello! 你好，こんにちは、안녕하세요、Bonjour!',
+              note: 'Parallel multi-clause language detection recognizes every clause in its native script instead of collapsing mixed speech into one language.'
+            }
+          },
+          craft_title: 'Native Craftsmanship Across macOS & Windows',
+          craft_sub: 'Built natively in SwiftUI / AppKit for macOS 14+ and .NET 8 WPF for Windows 10/11 — ~35 MB idle RAM, zero-blocking key-down, and blazing speed.',
+          f1_title: 'Top-3 ASR Deck & Parallel Clause Decoding',
+          f1_body: 'Switch freely between Alibaba Qwen3-ASR (#1 multilingual code-switching), Local Offline Whisper Large v3 Turbo (Apple Silicon Metal Flash-Attn + ModelScope / HF-Mirror / Hugging Face download), and SenseVoice / Groq Cloud. Multi-clause sentences decode in parallel for 2x–5x faster results.',
+          f2_title: 'On-Device Speaker Voiceprint & Studio vDSP',
+          f2_body: 'A 100% local Apple Accelerate vDSP front-end removes DC offset, strips 80 Hz rumble, applies peak-safe AGC, and learns your 18-D vocal fingerprint after 3 dictations to automatically drop interrupting background speakers.',
+          f3_title: 'Concurrent Multi-App Dictation & Auto-Enter',
+          f3_body: 'Press your hotkey again immediately even while the previous dictation is still transcribing or refining — in the same app or after switching apps. Focus-bound CJK-safe paste with optional Auto-Enter keeps every word in the right window.',
+          f4_title: 'Smart Punctuation, Draft Pad & 0ms LLM Cache',
+          f4_body: 'Zero-latency tone punctuation, instant local tech-term correction, 0ms LRU cache for repeated LLM phrases, and a hover-to-edit Floating Draft Pad (青竹传音符) with 50 searchable history entries so nothing is ever lost.',
+          pipe_title: 'Five-Stage Zero-Lag Acoustic Pipeline',
+          pipe_sub: 'Pre-warmed audio graphs, SIMD DSP enhancement, parallel inference, and fail-closed focus safety.',
+          p1_t: '1. Instant Capture', p1_b: 'Global push-to-talk hotkey (Fn / Option / Ctrl) opens the 46px capsule in 16ms with live timer; press ESC anytime to cancel.',
+          p2_t: '2. vDSP & Voiceprint', p2_b: 'Zero-alloc PCM tap, 80 Hz high-pass, peak-safe AGC, integer VAD trimming, and local speaker voiceprint filtering.',
+          p3_t: '3. Parallel ASR', p3_b: 'Multi-clause parallel decoding via resident Metal Whisper, Qwen3-ASR, or SenseVoice with hallucination stripping.',
+          p4_t: '4. Fast Refine', p4_b: 'Instant local term fixer + optional conservative LLM (DeepSeek / Gemini / OpenAI / Ollama) with 0ms LRU cache.',
+          p5_t: '5. Safe Inject', p5_b: 'CJK-safe paste + optional Auto-Enter into external inputs; window switch or non-text focus saves safely to clipboard & Draft Pad.',
+          priv_title: 'Transparent Privacy & Featherweight Footprint',
+          priv_sub: 'Every secret and audio path stays under your control — zero telemetry, zero hidden uploads.',
+          priv_1: '<strong>100% On-Device Voiceprint &amp; Vocabulary</strong>: Your acoustic speaker fingerprint, recurring technical terms, and accent profile live strictly on your machine and are never uploaded.',
+          priv_2: '<strong>Featherweight Footprint (5-Min Auto-Sleep)</strong>: Idles at ~<strong>35 MB RAM / 0% CPU</strong>; resident Local Whisper automatically sleeps after 5 minutes idle to reclaim ~700 MB VRAM/RAM.',
+          priv_3: '<strong>System Requirements</strong>: macOS 14+ or Windows 10/11 (2-core CPU, 50 MB disk for Cloud/Apple Speech; Apple Silicon M1+ or 4-core CPU, 8 GB RAM, 600 MB disk for Local Whisper).',
+          priv_4: '<strong>OS-Native Secret Storage</strong>: API keys are encrypted in macOS Keychain or Windows DPAPI, with strict HTTPS enforcement and cross-origin redirect blocking.',
+          dl_title: 'Download & Start Dictating in Seconds',
+          dl_sub: 'Free & open source (MIT License). Drag to Applications on macOS, unzip on Windows, or install with a single terminal command.',
+          install_lbl: 'macOS One-Line Terminal Install (auto SHA-256 verified)',
+          copy_btn: 'Copy Command', copied_btn: 'Copied!', copy_fail: 'Copy failed',
+          meta_platforms: 'macOS 14.0+ (Apple Silicon) & Windows 10/11'
+        },
+        zh: {
+          htmlLang: 'zh-CN',
+          pageTitle: 'VoiceInput · 青竹传音符 — 青竹凝声，念起成章',
+          brand: 'VoiceInput · 青竹传音符',
+          nav_demo: '体验', nav_features: '特性', nav_privacy: '隐私', nav_download: '下载',
+          hero_title: '青竹凝声，念起成章',
+          hero_copy: '为 macOS 与 Windows 打造的极速隐私语音输入法器。支持多应用并发听写、本机 vDSP 声纹过滤旁人语音、录音棚级降噪增益、智能语气标点，内置千问 Qwen3-ASR、本地离线 Metal Whisper 与 SenseVoice 三宗引擎。',
+          btn_mac: '下载 macOS 版 (.dmg)',
+          btn_win: '下载 Windows 版 (.zip)',
+          stage_prompt: '按住右侧按钮，现场体验实时声波悬浮胶囊与中英混说纠错。',
+          status_idle: '拼音输入法 · 待机',
+          status_rec: '录音中 · vDSP 实时增强',
+          status_ref: 'AI 保守精修中…',
+          status_paste: 'ABC (安全粘贴)',
+          status_done: '已注入 (190ms)',
+          hold_btn: '按住试听',
+          hud_done: '✓ 已插入并回车 (190ms) · ⌘V',
+          stream_steps: ['今天用', '今天用配森', '今天用配森写一个', '今天用配森写一个杰森', '今天用配森写一个杰森解析脚本'],
+          final_refined: '今天用 Python 写一个 JSON 解析脚本。',
+          atelier_title: '三宗至宝引擎，听得懂混说也守得住原话',
+          atelier_sub: 'Auto-Detect 自动识别英/中/日/韩/法五语，多语段并行推理、智能语气标点，切窗自动暂存「青竹传音符」绝不丢字。',
+          sc_mixed_lbl: '中英混说', sc_direct_lbl: '极速直出', sc_multi_lbl: '五语混说',
+          sc_raw_hdr: '原始语音转写', sc_final_hdr: '最终注入光标处',
+          scenarios: {
+            mixed: {
+              input: '今天下午用配森写一个解析杰森数据的脚本，顺便提交到吉特哈布仓库。',
+              output: '今天下午用 Python 写一个解析 JSON 数据的脚本，顺便提交到 GitHub 仓库。',
+              note: '保守 LLM 纠错与 0ms 本机瞬时词库仅修同音错字与英文技术词，绝不改写原意，异常自动回退。'
+            },
+            zh: {
+              input: '明早十点同步一下新版本的发布计划，确认没问题就直接上线',
+              output: '明早十点同步一下新版本的发布计划，确认没问题就直接上线。',
+              note: '关闭 LLM 时由本地瞬时词库 + 智能标点毫秒级直出，零网络等待。'
+            },
+            multi: {
+              input: 'Auto-Detect · English / 中文 / 日本語 / 한국어 / Français',
+              output: 'Hello! 你好，こんにちは、안녕하세요、Bonjour!',
+              note: '多语段并行推理让中英日韩法混说各自还原为对应母语文字，不再塌缩成单一语种。'
+            }
+          },
+          craft_title: '克制、敏锐、恰如其分的双端桌面工艺',
+          craft_sub: 'macOS 14+ 原生 SwiftUI / AppKit 与 Windows 10/11 原生 .NET 8 WPF 双端同源，待机仅 ~35 MB 内存、零阻塞秒启。',
+          f1_title: '三宗引擎 · 多语段并行加速',
+          f1_body: '自由切换千问 Qwen3-ASR（多语混说榜首）、本地离线 Whisper Large v3 Turbo（Apple Silicon Metal Flash-Attn + 魔搭/HF 镜像一键下载）与 SenseVoice / Groq 极速云端；长句多语段并行推理提速 2x–5x。',
+          f2_title: '本机声纹识别与录音棚级 vDSP 降噪',
+          f2_body: '100% 本地 Apple Accelerate vDSP 前端消除直流偏置、80 Hz 高通去嗡声、防削波自动增益，累计说话 3 次自动激活 18 维声纹过滤，精准剔除旁人插话与背景人声。',
+          f3_title: '多应用并发听写 + 松手自动回车',
+          f3_body: '上一条还在转录或 AI 精修时，可立即再次按键在当前应用或切换至其他应用开始新录音；独立焦点守卫与串行粘贴锁确保绝不串窗，外部输入框自动回车发送。',
+          f4_title: '智能标点、青竹传音符与 0ms LLM 缓存',
+          f4_body: '零延迟语气标点、本机瞬时技术词纠偏、64 条 0ms LRU 缓存、可编辑可删除悬浮「青竹传音符」与 50 条历史记录，字字安心留存。',
+          pipe_title: '从按键到落字的五步声学管线',
+          pipe_sub: '预热音频图、SIMD 声学前端、并行推理与严格焦点安全守卫。',
+          p1_t: '1. 秒启捕获', p1_b: '全局热键（Fn / Option / Ctrl）16ms 弹出 46px 胶囊并实时计时，ESC 随时中止。',
+          p2_t: '2. vDSP + 声纹', p2_b: '零分配 PCM 采集、80 Hz 高通滤波、AGC 自动增益、整数 VAD 与本机声纹过滤。',
+          p3_t: '3. 并行转写', p3_b: '常驻 Metal Whisper / Qwen3-ASR / SenseVoice 多语段并行推理，自动剔除静音幻觉。',
+          p4_t: '4. 极速精修', p4_b: '本机瞬时词库 + 可选保守 LLM（DeepSeek / Gemini / OpenAI / Ollama）与 0ms LRU 缓存。',
+          p5_t: '5. 安全注入', p5_b: '外部输入框 CJK 切源粘贴并自动回车；切窗或非输入框自动存剪贴板与青竹传音符。',
+          priv_title: '透明的数据边界与原生安全',
+          priv_sub: '所有密钥与音频路径清晰可控，零遥测、零隐蔽上传。',
+          priv_1: '<strong>100% 本机声纹与词库记忆</strong>：个人声纹向量、高频技术词与口音画像仅保存在本机，越说越准且绝不上传云端。',
+          priv_2: '<strong>极低资源占用（5 分钟自动休眠）</strong>：待机仅占约 <strong>35 MB 内存 / 0% CPU</strong>；本地 Whisper 闲置 5 分钟自动休眠释放约 700 MB 内存。',
+          priv_3: '<strong>基础配置要求</strong>：macOS 14+ 或 Windows 10/11（云端/系统模式 2 核 CPU、50 MB 硬盘；本地离线 Whisper 建议 M1+ 或 4 核 CPU、8 GB 内存、600 MB 硬盘）。',
+          priv_4: '<strong>系统级密钥加密</strong>：API Key 存于 macOS 钥匙串或 Windows DPAPI，强制 HTTPS 与防跨域重定向。',
+          dl_title: '下载安装包，开箱即用',
+          dl_sub: '免费开源（MIT 协议）。macOS 拖入 Applications 即可运行，Windows 解压即用，亦支持终端一行命令安装。',
+          install_lbl: 'macOS 终端一行命令直接安装（自动校验 SHA-256）',
+          copy_btn: '复制命令', copied_btn: '已复制', copy_fail: '复制失败',
+          meta_platforms: '适用于 macOS 14.0+ (Apple Silicon) & Windows 10/11'
+        },
+        ja: {
+          htmlLang: 'ja',
+          pageTitle: 'VoiceInput — 自然に話し、瞬時に入力',
+          brand: 'VoiceInput',
+          nav_demo: 'デモ', nav_features: '機能', nav_privacy: 'プライバシー', nav_download: 'ダウンロード',
+          hero_title: '自然に話し、瞬時に入力',
+          hero_copy: 'macOS & Windows 向けの超高速・プライバシー重視のプッシュトゥトーク音声入力。複数アプリでの並列ディクテーション、オンデバイス話者声紋フィルタ、vDSP 音声強化、自動句読点、Qwen3-ASR / ローカル Metal Whisper / SenseVoice に対応。',
+          btn_mac: 'macOS 版をダウンロード (.dmg)',
+          btn_win: 'Windows 版をダウンロード (.zip)',
+          stage_prompt: '右のボタンを長押しして、リアルタイム波形カプセルと AI 補正を体験できます。',
+          status_idle: 'IME 待機中',
+          status_rec: '録音中 · vDSP 強化',
+          status_ref: 'AI 保守補正中…',
+          status_paste: 'ABC (安全ペースト)',
+          status_done: '入力完了 (190ms)',
+          hold_btn: '長押しで体験',
+          hud_done: '✓ 入力＆送信完了 (190ms) · ⌘V',
+          stream_steps: ['これから', 'これからぱいそんで', 'これからぱいそんでじぇいそんを', 'これからぱいそんでじぇいそんを解析する', 'これからぱいそんでじぇいそんを解析するスクリプトを書く'],
+          final_refined: 'これから Python で JSON を解析するスクリプトを書く。',
+          atelier_title: '3つの最強多言語エンジン、話し言葉そのままに',
+          atelier_sub: '英語・中国語・日本語・韓国語・フランス語を自動判別。複数フレーズの並列推論と自然な句読点補完を備えています。',
+          sc_mixed_lbl: '多言語混在', sc_direct_lbl: '高速ダイレクト', sc_multi_lbl: '5言語対応',
+          sc_raw_hdr: '音声認識の原文', sc_final_hdr: 'カーソル位置への入力',
+          scenarios: {
+            mixed: {
+              input: 'ぱいそんでじぇいそんを処理して、ぎっとはぶにプッシュします。',
+              output: 'Python で JSON を処理して、GitHub にプッシュします。',
+              note: '保守的な LLM 補正は誤認識や技術用語のみを修正し、言い回しを勝手に書き換えません。'
+            },
+            zh: {
+              input: '明日の午前10時にリリース計画を同期しましょう',
+              output: '明日の午前10時にリリース計画を同期しましょう。',
+              note: 'LLM オフ時でもローカル即時辞書と自動句読点により、ネットワーク待ちゼロで入力されます。'
+            },
+            multi: {
+              input: 'Auto-Detect · English / 中文 / 日本語 / 한국어 / Français',
+              output: 'Hello! 你好，こんにちは、안녕하세요、Bonjour!',
+              note: 'フレーズ単位の並列言語検出により、混在した多言語発話もそれぞれの言語で正確に文字起こしします。'
+            }
+          },
+          craft_title: 'macOS & Windows ネイティブ設計の極み',
+          craft_sub: 'macOS 14+ (SwiftUI / AppKit) と Windows 10/11 (.NET 8 WPF) ネイティブ実装。待機時 ~35 MB RAM で瞬時に起動。',
+          f1_title: 'Top-3 ASR エンジン & 並列フレーズ推論',
+          f1_body: 'Qwen3-ASR、ローカルオフライン Whisper Large v3 Turbo（Apple Silicon Metal Flash-Attn + ModelScope / HF ミラー対応）、SenseVoice / Groq を自在に切替。複数フレーズを並列推論し 2x〜5x 高速化。',
+          f2_title: 'オンデバイス声紋フィルタ & vDSP 音声強化',
+          f2_body: '100% ローカルの Apple Accelerate vDSP で DC オフセット除去・80Hz ハイパス・AGC を行い、3回の発話であなたの18次元声紋を学習して周囲の割り込み音声を自動除外します。',
+          f3_title: 'マルチアプリ並列ディクテーション & 自動 Enter',
+          f3_body: '前の発話が文字起こし・AI 補正中でも、すぐ次の録音を同じアプリまたは別アプリで開始可能。ウィンドウ切替時の誤ペーストも完全に防止します。',
+          f4_title: '自動句読点、ドラフトパッド & 0ms キャッシュ',
+          f4_body: 'ゼロ遅延の句読点補完、ローカル技術用語即時修正、0ms LRU キャッシュ、50件の検索可能な履歴と編集可能なドラフトパッドを搭載。',
+          pipe_title: '5段階のゼロ遅延音響パイプライン',
+          pipe_sub: '事前ウォームアップ、SIMD 音響強化、並列推論、厳格なフォーカス保護。',
+          p1_t: '1. 即時キャプチャ', p1_b: 'グローバルキー (Fn / Option / Ctrl) で 16ms 以内にカプセル起動、ESC でいつでもキャンセル。',
+          p2_t: '2. vDSP & 声紋', p2_b: 'ゼロアロケーション録音、80Hz ハイパス、AGC、整数 VAD、ローカル声紋フィルタリング。',
+          p3_t: '3. 並列 ASR', p3_b: '常駐 Metal Whisper / Qwen3-ASR / SenseVoice による並列推論と幻聴字幕の自動除去。',
+          p4_t: '4. 高速補正', p4_b: '即時ローカル用語補正＋任意の保守的 LLM (DeepSeek / Gemini / OpenAI / Ollama) & 0ms キャッシュ。',
+          p5_t: '5. 安全ペースト', p5_b: 'IME 自動切替ペースト＆任意で自動 Enter。非入力欄や画面切替時はクリップボードへ安全保存。',
+          priv_title: '透明なプライバシーと超軽量設計',
+          priv_sub: 'テレメトリ一切なし。すべての認証情報と音声経路を完全にコントロールできます。',
+          priv_1: '<strong>100% ローカル声紋・語彙学習</strong>：話者声紋、よく使う専門用語、アクセント設定はすべて端末内にのみ保存され、クラウドへ送信されません。',
+          priv_2: '<strong>超低リソース消費（5分自動スリープ）</strong>：待機時は約 <strong>35 MB RAM / 0% CPU</strong>。ローカル Whisper は5分間無操作で自動スリープし約 700 MB を解放します。',
+          priv_3: '<strong>動作環境</strong>：macOS 14+ または Windows 10/11（クラウド版は 2コア CPU・50 MB 空き容量、ローカル Whisper は M1+ / 8 GB RAM・600 MB 推奨）。',
+          priv_4: '<strong>OS 標準の暗号化保存</strong>：API キーは macOS Keychain / Windows DPAPI に安全保存され、HTTPS 必須・不正リダイレクトを遮断します。',
+          dl_title: '今すぐダウンロードして使い始める',
+          dl_sub: '無料・オープンソース（MIT ライセンス）。macOS はドラッグするだけ、Windows は解凍するだけ。ターミナル1行でもインストール可能です。',
+          install_lbl: 'macOS ターミナル1行インストール（SHA-256 自動検証）',
+          copy_btn: 'コマンドをコピー', copied_btn: 'コピー完了', copy_fail: 'コピー失敗',
+          meta_platforms: 'macOS 14.0+ (Apple Silicon) & Windows 10/11 対応'
+        },
+        ko: {
+          htmlLang: 'ko',
+          pageTitle: 'VoiceInput — 자연스럽게 말하고, 즉시 입력하세요',
+          brand: 'VoiceInput',
+          nav_demo: '데모', nav_features: '기능', nav_privacy: '개인정보', nav_download: '다운로드',
+          hero_title: '자연스럽게 말하고, 즉시 입력하세요',
+          hero_copy: 'macOS 및 Windows용 초고속 프라이버시 음성 입력기. 멀티 앱 동시 받아쓰기, 온디바이스 화자 성문 필터링, 스튜디오 vDSP 오디오 향상, 스마트 문장부호, Qwen3-ASR / 로컬 Metal Whisper / SenseVoice 3대 엔진을 지원합니다.',
+          btn_mac: 'macOS용 다운로드 (.dmg)',
+          btn_win: 'Windows용 다운로드 (.zip)',
+          stage_prompt: '오른쪽 버튼을 길게 눌러 실시간 파형 캡슐과 보수적 AI 교정을 체험해 보세요.',
+          status_idle: '입력기 대기 중',
+          status_rec: '녹음 중 · vDSP 향상',
+          status_ref: 'AI 보수 교정 중…',
+          status_paste: 'ABC (안전 붙여넣기)',
+          status_done: '입력 완료 (190ms)',
+          hold_btn: '길게 눌러 체험',
+          hud_done: '✓ 입력 및 전송 완료 (190ms) · ⌘V',
+          stream_steps: ['파이썬으로', '파이썬으로 제이슨', '파이썬으로 제이슨 데이터를', '파이썬으로 제이슨 데이터를 파싱하는', '파이썬으로 제이슨 데이터를 파싱하는 스크립트 작성'],
+          final_refined: 'Python으로 JSON 데이터를 파싱하는 스크립트를 작성해 주세요.',
+          atelier_title: '3대 다국어 엔진, 내 말투는 그대로 유지',
+          atelier_sub: '영어·중국어·일본어·한국어·프랑스어를 자동 감지하며, 다중 구절 병렬 추론과 자연스러운 문장부호를 제공합니다.',
+          sc_mixed_lbl: '다국어 혼용', sc_direct_lbl: '즉시 직출', sc_multi_lbl: '5개 언어',
+          sc_raw_hdr: '원본 음성 인식', sc_final_hdr: '커서 위치 입력 결과',
+          scenarios: {
+            mixed: {
+              input: '파이썬으로 제이슨 파싱하고 깃허브에 푸시해 줘.',
+              output: 'Python으로 JSON 파싱하고 GitHub에 푸시해 줘.',
+              note: '보수적 LLM 교정은 명백한 오인식과 기술 용어만 수정하며 원문을 임의로 바꾸지 않습니다.'
+            },
+            zh: {
+              input: '내일 오전 10시에 배포 체크리스트 공유하고 바로 출시합시다',
+              output: '내일 오전 10시에 배포 체크리스트 공유하고 바로 출시합시다.',
+              note: 'LLM을 꺼도 로컬 즉시 용어 교정과 스마트 문장부호로 네트워크 대기 없이 즉시 입력됩니다.'
+            },
+            multi: {
+              input: 'Auto-Detect · English / 中文 / 日本語 / 한국어 / Français',
+              output: 'Hello! 你好，こんにちは、안녕하세요、Bonjour!',
+              note: '구절별 병렬 언어 감지로 혼합 발화도 각 언어의 원문 문자로 정확하게 변환합니다.'
+            }
+          },
+          craft_title: 'macOS & Windows 네이티브 데스크톱 완성도',
+          craft_sub: 'macOS 14+ SwiftUI / AppKit과 Windows 10/11 .NET 8 WPF 네이티브 구현 — 유휴 시 ~35 MB RAM, 지연 없는 즉각 반응.',
+          f1_title: 'Top-3 다국어 ASR & 병렬 구절 디코딩',
+          f1_body: 'Alibaba Qwen3-ASR, 로컬 오프라인 Whisper Large v3 Turbo(Apple Silicon Metal Flash-Attn + ModelScope / HF 미러 다운로드), SenseVoice / Groq 클라우드를 자유롭게 전환. 다중 구절 병렬 추론으로 2x–5x 가속.',
+          f2_title: '온디바이스 화자 성문 필터 & 스튜디오 vDSP',
+          f2_body: '100% 로컬 Apple Accelerate vDSP가 DC 오프셋 제거, 80 Hz 저주파 노이즈 차단, AGC 자동 증폭을 수행하고, 3회 발화 후 18차원 성문을 학습해 주변 타인의 끼어들기 음성을 자동 필터링합니다.',
+          f3_title: '멀티 앱 동시 받아쓰기 & 자동 Enter 전송',
+          f3_body: '이전 받아쓰기가 변환·교정 중이어도 같은 앱이나 다른 앱에서 즉시 다음 녹음을 시작할 수 있습니다. 포커스 잠금과 안전한 CJK 붙여넣기로 오입력 없이 정확하게 전달됩니다.',
+          f4_title: '스마트 문장부호, 드래프트 패드 & 0ms 캐시',
+          f4_body: '지연 없는 억양 문장부호, 로컬 기술 용어 즉시 교정, 0ms LLM LRU 캐시, 50개 검색 히스토리와 편집 가능한 플로팅 드래프트 패드로 단 한 글자도 놓치지 않습니다.',
+          pipe_title: '5단계 제로 지연 음향 파이프라인',
+          pipe_sub: '사전 예열 오디오 그래프, SIMD 음향 향상, 병렬 추론 및 엄격한 포커스 보안.',
+          p1_t: '1. 즉각 캡처', p1_b: '전역 단축키(Fn / Option / Ctrl)로 16ms 만에 46px 캡슐 실행, ESC로 언제든 취소.',
+          p2_t: '2. vDSP & 성문', p2_b: '제로 할당 PCM 캡처, 80 Hz 하이패스, 피크 안전 AGC, 정수 VAD 및 로컬 성문 필터.',
+          p3_t: '3. 병렬 ASR', p3_b: '상주 Metal Whisper / Qwen3-ASR / SenseVoice 병렬 디코딩 및 무음 환각 자막 제거.',
+          p4_t: '4. 고속 교정', p4_b: '로컬 즉시 용어 교정 + 선택적 보수 LLM(DeepSeek / Gemini / OpenAI / Ollama) 및 0ms 캐시.',
+          p5_t: '5. 안전 주입', p5_b: '외부 입력창 CJK 안전 붙여넣기 + 자동 Enter; 창 전환 시 클립보드와 드래프트 패드에 안전 보관.',
+          priv_title: '투명한 프라이버시와 초경량 설계',
+          priv_sub: '숨겨진 텔레메트리나 무단 업로드 없이 모든 데이터 경로를 직접 제어하세요.',
+          priv_1: '<strong>100% 온디바이스 성문 및 어휘 학습</strong>: 화자 성문 벡터, 자주 쓰는 기술 용어, 억양 프로필은 오직 기기 내부에만 저장됩니다.',
+          priv_2: '<strong>초경량 리소스 (5분 자동 절전)</strong>: 대기 시 약 <strong>35 MB RAM / 0% CPU</strong>; 로컬 Whisper는 5분 유휴 시 자동 절전하여 ~700 MB 메모리를 반환합니다.',
+          priv_3: '<strong>시스템 요구 사항</strong>: macOS 14+ 또는 Windows 10/11 (클라우드/시스템 모드 2코어 CPU·50 MB 디스크; 로컬 Whisper는 M1+ / 8 GB RAM·600 MB 권장).',
+          priv_4: '<strong>OS 네이티브 암호화 저장</strong>: API 키는 macOS Keychain 또는 Windows DPAPI에 암호화 저장되며 HTTPS 및 리다이렉트 차단을 강제합니다.',
+          dl_title: '지금 다운로드하고 바로 시작하세요',
+          dl_sub: '무료 오픈소스(MIT 라이선스). macOS는 드래그 설치, Windows는 압축 해제 후 바로 실행하거나 터미널 한 줄로 설치할 수 있습니다.',
+          install_lbl: 'macOS 터미널 한 줄 설치 (SHA-256 자동 검증)',
+          copy_btn: '명령어 복사', copied_btn: '복사됨!', copy_fail: '복사 실패',
+          meta_platforms: 'macOS 14.0+ (Apple Silicon) & Windows 10/11 지원'
+        },
+        fr: {
+          htmlLang: 'fr',
+          pageTitle: 'VoiceInput — Parlez Naturellement, Écrivez Sans Effort',
+          brand: 'VoiceInput',
+          nav_demo: 'Démo', nav_features: 'Fonctions', nav_privacy: 'Confidentialité', nav_download: 'Télécharger',
+          hero_title: 'Parlez Naturellement, Écrivez Sans Effort',
+          hero_copy: 'Dictée vocale push-to-talk ultra-rapide et privée pour macOS & Windows. Dictée concurrente multi-applications, empreinte vocale locale pour filtrer les voix parasites, traitement audio vDSP, ponctuation intelligente et moteurs multilingues Qwen3-ASR / Whisper Metal local / SenseVoice.',
+          btn_mac: 'Télécharger pour macOS (.dmg)',
+          btn_win: 'Télécharger pour Windows (.zip)',
+          stage_prompt: 'Maintenez le bouton à droite pour tester la capsule audio en direct et la correction IA conservatrice.',
+          status_idle: 'Prêt · Veille',
+          status_rec: 'Écoute · vDSP actif',
+          status_ref: 'Affinage IA…',
+          status_paste: 'ABC (Collage sûr)',
+          status_done: 'Inséré (190ms)',
+          hold_btn: 'Maintenir pour tester',
+          hud_done: '✓ Inséré (190ms) · ⌘V',
+          stream_steps: ['Écrivons un script', 'Écrivons un script piton', 'Écrivons un script piton pour lire', 'Écrivons un script piton pour lire du jason', 'Écrivons un script piton pour lire du jason rapidement'],
+          final_refined: 'Écrivons un script Python pour lire du JSON rapidement.',
+          atelier_title: 'Trois Moteurs Multilingues Fidèles à Votre Voix',
+          atelier_sub: 'Détection automatique en anglais, chinois, japonais, coréen et français — même mélangés dans une seule phrase — avec décodage parallèle et ponctuation naturelle.',
+          sc_mixed_lbl: 'Multilingue', sc_direct_lbl: 'Direct Instantané', sc_multi_lbl: '5 Langues',
+          sc_raw_hdr: 'Transcription Brute', sc_final_hdr: 'Texte Inséré au Curseur',
+          scenarios: {
+            mixed: {
+              input: 'Écrivons un script piton pour analyser le jason et pousser sur git hub.',
+              output: 'Écrivons un script Python pour analyser le JSON et pousser sur GitHub.',
+              note: 'La correction LLM conservatrice ne répare que les erreurs phonétiques évidentes sans jamais reformuler votre style.'
+            },
+            zh: {
+              input: 'Synchronisons le plan de sortie demain à dix heures puis déployons',
+              output: 'Synchronisons le plan de sortie demain à dix heures puis déployons.',
+              note: 'Sans LLM, la ponctuation intelligente et le dictionnaire local offrent une saisie instantanée sans latence réseau.'
+            },
+            multi: {
+              input: 'Auto-Detect · English / 中文 / 日本語 / 한국어 / Français',
+              output: 'Hello! 你好，こんにちは、안녕하세요、Bonjour!',
+              note: 'Le décodage parallèle par segment reconnaît chaque langue dans son écriture native.'
+            }
+          },
+          craft_title: 'Savoir-Faire Natif sur macOS & Windows',
+          craft_sub: 'Développé nativement en SwiftUI / AppKit (macOS 14+) et .NET 8 WPF (Windows 10/11) — ~35 Mo de RAM au repos et réactivité instantanée.',
+          f1_title: 'Top 3 ASR & Décodage Parallèle',
+          f1_body: 'Basculez librement entre Qwen3-ASR, Whisper Large v3 Turbo hors-ligne (Apple Silicon Metal Flash-Attn + miroirs ModelScope / HF) et SenseVoice / Groq. Le décodage parallèle des phrases accélère la transcription de 2x à 5x.',
+          f2_title: 'Empreinte Vocale Locale & Traitement vDSP',
+          f2_body: 'Un frontal 100 % local Apple Accelerate vDSP supprime le décalage DC, filtre les graves sous 80 Hz, normalise le gain et apprend votre empreinte vocale en 3 dictées pour écarter les voix en arrière-plan.',
+          f3_title: 'Dictée Concurrente Multi-Apps & Entrée Auto',
+          f3_body: 'Relancez immédiatement une nouvelle dictée pendant que la précédente s’affine — dans la même fenêtre ou une autre application. Collage sécurisé avec envoi automatique par Entrée en option.',
+          f4_title: 'Ponctuation Intelligente, Brouillon & Cache 0ms',
+          f4_body: 'Ponctuation automatique selon le ton, correction instantanée des termes techniques, cache LRU 0ms et panneau flottant éditable avec historique de 50 entrées.',
+          pipe_title: 'Pipeline Acoustique en 5 Étapes Sans Latence',
+          pipe_sub: 'Graphe audio préchauffé, traitement SIMD, inférence parallèle et verrouillage strict du focus.',
+          p1_t: '1. Capture Instantanée', p1_b: 'Raccourci global (Fn / Option / Ctrl) ouvrant la capsule en 16ms avec chrono ; Échap annule à tout moment.',
+          p2_t: '2. vDSP & Empreinte', p2_b: 'Capture PCM zéro-allocation, passe-haut 80 Hz, AGC anti-écrêtage, VAD entier et filtre vocal local.',
+          p3_t: '3. ASR Parallèle', p3_b: 'Décodage parallèle via Whisper Metal résident, Qwen3-ASR ou SenseVoice avec filtre anti-hallucinations.',
+          p4_t: '4. Affinage Rapide', p4_b: 'Correcteur technique local + LLM conservateur optionnel (DeepSeek / Gemini / OpenAI / Ollama) avec cache 0ms.',
+          p5_t: '5. Injection Sûre', p5_b: 'Collage compatible IME + Entrée auto dans les champs externes ; sauvegarde sûre dans le presse-papiers si la fenêtre change.',
+          priv_title: 'Confidentialité Transparente & Empreinte Plume',
+          priv_sub: 'Aucune télémétrie cachée : vos clés et votre voix restent entièrement sous votre contrôle.',
+          priv_1: '<strong>Empreinte Vocale &amp; Vocabulaire 100 % Locaux</strong> : Votre signature vocale, vos termes techniques et votre accent restent exclusivement sur votre appareil.',
+          priv_2: '<strong>Empreinte Plume (Veille Auto 5 Min)</strong> : ~<strong>35 Mo RAM / 0 % CPU</strong> au repos ; Whisper local se met en veille après 5 minutes pour libérer ~700 Mo.',
+          priv_3: '<strong>Configuration Requise</strong> : macOS 14+ ou Windows 10/11 (CPU 2 cœurs, 50 Mo pour Cloud/Apple ; Apple Silicon M1+ ou 4 cœurs, 8 Go RAM, 600 Mo pour Whisper local).',
+          priv_4: '<strong>Coffre-Fort Natif</strong> : Clés API chiffrées dans le Trousseau macOS ou Windows DPAPI, HTTPS obligatoire et blocage des redirections tierces.',
+          dl_title: 'Téléchargez et Dictez en Quelques Secondes',
+          dl_sub: 'Gratuit et open source (licence MIT). Glissez dans Applications sur macOS, décompressez sur Windows ou installez en une commande.',
+          install_lbl: 'Installation macOS en une ligne (vérification SHA-256 auto)',
+          copy_btn: 'Copier la commande', copied_btn: 'Copié !', copy_fail: 'Échec de copie',
+          meta_platforms: 'Pour macOS 14.0+ (Apple Silicon) & Windows 10/11'
+        }
+      };
+
+      let currentLang = 'en';
+      const langSelect = document.getElementById('langSelect');
+      const scInput = document.getElementById('scInput');
+      const scOutput = document.getElementById('scOutput');
+      const scNote = document.getElementById('scNote');
+      const copyBtn = document.getElementById('copyCmdBtn');
+      const stagePreview = document.getElementById('stagePreview');
+      const stageStatus = document.getElementById('stageStatus');
+
+      function activeScenarioKey() {
+        const checked = document.querySelector('input[name="scenario"]:checked');
+        return checked ? checked.value : 'mixed';
+      }
+
+      function renderScenario() {
+        const t = i18n[currentLang];
+        const d = t.scenarios[activeScenarioKey()] || t.scenarios.mixed;
+        scInput.textContent = d.input;
+        scOutput.textContent = d.output;
+        scNote.textContent = d.note;
+      }
+
+      function applyLanguage(lang) {
+        if (!i18n[lang]) lang = 'en';
+        currentLang = lang;
+        const t = i18n[lang];
+        document.documentElement.lang = t.htmlLang;
+        document.title = t.pageTitle;
+        langSelect.value = lang;
+        try { localStorage.setItem('voiceinput_lang', lang); } catch {}
+
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          const key = el.getAttribute('data-i18n');
+          if (t[key] !== undefined) el.textContent = t[key];
+        });
+        document.querySelectorAll('[data-i18n-html]').forEach((el) => {
+          const key = el.getAttribute('data-i18n-html');
+          if (t[key] !== undefined) el.innerHTML = t[key];
+        });
+
+        stagePreview.className = 'stage-preview-text muted';
+        stagePreview.textContent = t.stage_prompt;
+        stageStatus.textContent = t.status_idle;
+        renderScenario();
+      }
+
+      // Default strictly to English unless user explicitly chose a language via ?lang= or localStorage
+      const urlLang = new URLSearchParams(window.location.search).get('lang');
+      let savedLang = null;
+      try { savedLang = localStorage.getItem('voiceinput_lang'); } catch {}
+      const initialLang = (urlLang && i18n[urlLang]) ? urlLang : ((savedLang && i18n[savedLang]) ? savedLang : 'en');
+      applyLanguage(initialLang);
+
+      langSelect.addEventListener('change', (e) => applyLanguage(e.target.value));
+
       const header = document.getElementById('siteHeader');
       const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 16);
       window.addEventListener('scroll', onScroll, { passive: true });
       onScroll();
 
-      const scenarios = {
-        mixed: {
-          input: '今天下午用配森写一个解析杰森数据的脚本，顺便提交到极特仓库。',
-          output: '今天下午用 Python 写一个解析 JSON 数据的脚本，顺便提交到 Git 仓库。',
-          note: '开启 LLM 保守纠错后仅修同音错字与英文技术词；遇到网络异常、截断或过度改写自动回退原始转写。'
-        },
-        zh: {
-          input: '明早十点同步一下新版本的发布计划，确认没问题就直接上线。',
-          output: '明早十点同步一下新版本的发布计划，确认没问题就直接上线。',
-          note: '关闭 LLM 时由 Apple Speech 实时流式直出并自动加标点，松开热键毫秒级粘贴，零网络等待。'
-        },
-        multi: {
-          input: 'Auto-Detect / 中文 / English / 日本語 / 한국어 / Français',
-          output: 'Let’s ship VoiceInput right after the final check.',
-          note: '默认支持 Auto-Detect 自动识别语种，也可一键锁定中文、英文、日语、韩语或法语；录音与润色期间自动锁定状态。'
-        }
-      };
-
-      const scInput = document.getElementById('scInput');
-      const scOutput = document.getElementById('scOutput');
-      const scNote = document.getElementById('scNote');
       document.querySelectorAll('input[name="scenario"]').forEach((radio) => {
-        radio.addEventListener('change', (e) => {
-          const d = scenarios[e.target.value];
-          if (!d) return;
-          scInput.textContent = d.input;
-          scOutput.textContent = d.output;
-          scNote.textContent = d.note;
-        });
+        radio.addEventListener('change', renderScenario);
       });
 
       const holdBtn = document.getElementById('holdDemoBtn');
@@ -1108,19 +1541,8 @@
       const hudDot = document.getElementById('hudDot');
       const hudText = document.getElementById('hudText');
       const hudBars = Array.from(document.querySelectorAll('#hudWaveform .hud-bar'));
-      const stagePreview = document.getElementById('stagePreview');
-      const stageStatus = document.getElementById('stageStatus');
 
       const barWeights = [0.5, 0.8, 1.0, 0.75, 0.55];
-      const streamSteps = [
-        '今天用',
-        '今天用配森',
-        '今天用配森写一个',
-        '今天用配森写一个杰森',
-        '今天用配森写一个杰森解析脚本'
-      ];
-      const finalRefined = '今天用 Python 写一个 JSON 解析脚本。';
-
       let isHolding = false;
       let waveTimer = null;
       let stepTimer = null;
@@ -1155,11 +1577,12 @@
 
       function startHold() {
         if (isHolding) return;
+        const t = i18n[currentLang];
         clearTimers();
         isHolding = true;
         idx = 0;
         holdBtn.classList.add('pressed');
-        stageStatus.textContent = '拼音输入法 · 录音中';
+        stageStatus.textContent = t.status_rec;
 
         hudDot.className = 'hud-dot pulsing';
         hudText.className = 'hud-text muted';
@@ -1171,21 +1594,23 @@
 
         clearInterval(stepTimer);
         stepTimer = setInterval(() => {
-          if (idx < streamSteps.length) {
+          const steps = i18n[currentLang].stream_steps;
+          if (idx < steps.length) {
             hudText.className = 'hud-text';
-            hudText.textContent = streamSteps[idx];
+            hudText.textContent = steps[idx];
             idx += 1;
           }
-        }, 300);
+        }, 280);
       }
 
       function endHold() {
         if (!isHolding) return;
+        const t = i18n[currentLang];
         isHolding = false;
         holdBtn.classList.remove('pressed');
         clearInterval(stepTimer);
 
-        stageStatus.textContent = '拼音输入法 · AI 润色中';
+        stageStatus.textContent = t.status_ref;
         hudDot.className = 'hud-dot pulsing refining';
         hudText.className = 'hud-text muted';
         hudText.textContent = 'Refining…';
@@ -1194,24 +1619,25 @@
         waveTimer = setInterval(() => animateBars(true, true), 90);
 
         timers.push(setTimeout(() => {
-          stageStatus.textContent = 'ABC (安全粘贴)';
-        }, 420));
+          stageStatus.textContent = i18n[currentLang].status_paste;
+        }, 380));
 
         timers.push(setTimeout(() => {
+          const cur = i18n[currentLang];
           clearInterval(waveTimer);
           animateBars(false, false);
           stagePreview.className = 'stage-preview-text';
-          stagePreview.textContent = finalRefined;
+          stagePreview.textContent = cur.final_refined;
           hudDot.className = 'hud-dot success';
           hudText.className = 'hud-text success';
-          hudText.textContent = '✓ Inserted';
-          stageStatus.textContent = '拼音输入法 · 已注入';
-        }, 720));
+          hudText.textContent = cur.hud_done;
+          stageStatus.textContent = cur.status_done;
+        }, 680));
 
         timers.push(setTimeout(() => {
           hudCapsule.classList.remove('visible');
-          stageStatus.textContent = '拼音输入法 · 待机';
-        }, 1480));
+          stageStatus.textContent = i18n[currentLang].status_idle;
+        }, 1600));
       }
 
       holdBtn.addEventListener('pointerdown', (e) => {
@@ -1221,15 +1647,15 @@
       window.addEventListener('pointerup', endHold);
       window.addEventListener('pointercancel', endHold);
 
-      const copyBtn = document.getElementById('copyCmdBtn');
       const installCode = document.getElementById('installCode');
       copyBtn.addEventListener('click', async () => {
+        const t = i18n[currentLang];
         try {
           await navigator.clipboard.writeText(installCode.textContent);
-          copyBtn.textContent = '已复制';
-          setTimeout(() => { copyBtn.textContent = '复制命令'; }, 1600);
+          copyBtn.textContent = t.copied_btn;
+          setTimeout(() => { copyBtn.textContent = i18n[currentLang].copy_btn; }, 1600);
         } catch {
-          copyBtn.textContent = '复制失败';
+          copyBtn.textContent = t.copy_fail;
         }
       });
     })();
