@@ -91,6 +91,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openLLMSettings()
         }
 
+        menuBar.onToggleLLM = { [weak self] _ in
+            self?.settingsWindowController?.syncEnabledState()
+        }
+
         menuBar.onSelectHotkey = { [weak self] key in
             self?.fnMonitor.setHotkey(key)
         }

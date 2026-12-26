@@ -94,7 +94,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private let revealKeyButton = NSButton()
     private let clearKeyButton = NSButton()
     private let modelComboBox = NSComboBox()
-    private let enableCheckbox = NSButton(checkboxWithTitle: "Enable LLM Refinement after saving", target: nil, action: nil)
+    private let enableCheckbox = NSButton(checkboxWithTitle: "Enable LLM Refinement", target: nil, action: nil)
     private let statusLabel = NSTextField(wrappingLabelWithString: "")
     private let testButton = NSButton()
     private let saveButton = NSButton()
@@ -254,6 +254,8 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         modelComboBox.delegate = self
 
         enableCheckbox.font = NSFont.systemFont(ofSize: 12.5)
+        enableCheckbox.target = self
+        enableCheckbox.action = #selector(handleToggleEnableCheckbox)
 
         statusLabel.font = NSFont.systemFont(ofSize: 12)
         statusLabel.textColor = .secondaryLabelColor
@@ -395,6 +397,47 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         activeTestTask?.cancel()
         activeTestTask = nil
         testButton.isEnabled = true
+    }
+
+    public func syncEnabledState() {
+        enableCheckbox.state = settings.llmEnabled ? .on : .off
+    }
+
+    @objc private func handleToggleEnableCheckbox() {
+        let wantEnabled = (enableCheckbox.state == .on)
+        if wantEnabled {
+            // If user already typed a key in the field, save configuration first so toggling Enable works immediately
+            if !settings.isLLMConfigured {
+                let keyValue = currentAPIKeyValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                if keyValue.isEmpty {
+                    enableCheckbox.state = .off
+                    statusLabel.textColor = .systemOrange
+                    statusLabel.stringValue = "Enter an API Key first to enable LLM Refinement."
+                    window?.makeFirstResponder(activeAPIKeyField)
+                    return
+                }
+                do {
+                    try settings.saveLLMConfiguration(
+                        baseURL: baseURLField.stringValue,
+                        apiKey: keyValue,
+                        model: modelComboBox.stringValue
+                    )
+                } catch {
+                    enableCheckbox.state = .off
+                    statusLabel.textColor = .systemRed
+                    statusLabel.stringValue = "Save failed: \(error.localizedDescription)"
+                    return
+                }
+            }
+            settings.llmEnabled = true
+            statusLabel.textColor = .systemGreen
+            statusLabel.stringValue = "LLM Refinement enabled."
+        } else {
+            settings.llmEnabled = false
+            statusLabel.textColor = .secondaryLabelColor
+            statusLabel.stringValue = "LLM Refinement disabled."
+        }
+        onSettingsSaved?()
     }
 
     @objc private func handlePresetChanged() {
