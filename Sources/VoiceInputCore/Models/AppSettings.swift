@@ -27,6 +27,7 @@ public final class AppSettings {
         public static let modelDownloadSource = "VoiceInput.modelDownloadSource"
         public static let customVocabulary = "VoiceInput.customVocabulary"
         public static let soundFeedbackEnabled = "VoiceInput.soundFeedbackEnabled"
+        public static let autoPressEnter = "VoiceInput.autoPressEnter"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -147,6 +148,17 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue, forKey: Keys.soundFeedbackEnabled)
+            notifySettingsChanged()
+        }
+    }
+
+    public var autoPressEnter: Bool {
+        get {
+            if defaults.object(forKey: Keys.autoPressEnter) == nil { return true }
+            return defaults.bool(forKey: Keys.autoPressEnter)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.autoPressEnter)
             notifySettingsChanged()
         }
     }

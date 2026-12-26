@@ -21,6 +21,15 @@ public enum TextInjectionOutcome: Equatable, Sendable {
 public protocol TextInjecting: AnyObject {
     @discardableResult
     func inject(_ text: String, validateFocus: @escaping @MainActor () -> Bool) async -> TextInjectionOutcome
+    @discardableResult
+    func inject(_ text: String, pressEnterAfterPaste: Bool, validateFocus: @escaping @MainActor () -> Bool) async -> TextInjectionOutcome
+}
+
+public extension TextInjecting {
+    @discardableResult
+    func inject(_ text: String, pressEnterAfterPaste: Bool, validateFocus: @escaping @MainActor () -> Bool) async -> TextInjectionOutcome {
+        await inject(text, validateFocus: validateFocus)
+    }
 }
 
 @MainActor
@@ -54,6 +63,15 @@ public final class TextInjector: TextInjecting {
     @discardableResult
     public func inject(
         _ text: String,
+        validateFocus: @escaping @MainActor () -> Bool = { true }
+    ) async -> TextInjectionOutcome {
+        await inject(text, pressEnterAfterPaste: false, validateFocus: validateFocus)
+    }
+
+    @discardableResult
+    public func inject(
+        _ text: String,
+        pressEnterAfterPaste: Bool,
         validateFocus: @escaping @MainActor () -> Bool = { true }
     ) async -> TextInjectionOutcome {
         guard !text.isEmpty else { return .skippedEmpty }
@@ -113,10 +131,15 @@ public final class TextInjector: TextInjecting {
             return .failedEventCreation
         }
 
-        // Uncancellable post-paste retention & restoration phase:
-        // Do NOT let parent Task cancellation truncate the 220ms window after Cmd+V was already posted.
+        // Uncancellable post-paste retention, optional auto-Enter, & restoration phase:
         let retentionDelay = postPasteRetentionNanoseconds
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            if pressEnterAfterPaste {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) { [weak self] in
+                    guard let self = self, validateFocus() else { return }
+                    _ = self.postReturnKey()
+                }
+            }
             let delaySeconds = Double(retentionDelay) / 1_000_000_000.0
             DispatchQueue.main.asyncAfter(deadline: .now() + delaySeconds) { [weak self] in
                 if let self = self {
@@ -155,6 +178,20 @@ public final class TextInjector: TextInjecting {
         keyDown.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
         keyUp.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
 
+        keyDown.post(tap: .cghidEventTap)
+        keyUp.post(tap: .cghidEventTap)
+        return true
+    }
+
+    private func postReturnKey() -> Bool {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let returnKeyCode = CGKeyCode(kVK_Return)
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: returnKeyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: returnKeyCode, keyDown: false) else {
+            return false
+        }
+        keyDown.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
+        keyUp.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
         keyDown.post(tap: .cghidEventTap)
         keyUp.post(tap: .cghidEventTap)
         return true

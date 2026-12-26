@@ -59,6 +59,7 @@ public partial class SettingsWindow : Window
         LlmKeyBox.Password = _settings.GetLlmApiKey();
 
         VocabularyBox.Text = _settings.CustomVocabulary;
+        AutoEnterCheck.IsChecked = _settings.AutoPressEnter;
         SoundCheck.IsChecked = _settings.SoundFeedbackEnabled;
         SidebarStatusText.Text = $"Hold {_settings.Hotkey} • {_settings.Engine}";
 
@@ -272,6 +273,7 @@ public partial class SettingsWindow : Window
             _settings.Hotkey = key;
         }
         _settings.CustomVocabulary = VocabularyBox.Text;
+        _settings.AutoPressEnter = AutoEnterCheck.IsChecked == true;
         _settings.SoundFeedbackEnabled = SoundCheck.IsChecked == true;
         _settings.Save();
         SidebarStatusText.Text = $"Hold {_settings.Hotkey} • {_settings.Engine}";

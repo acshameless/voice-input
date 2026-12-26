@@ -274,6 +274,7 @@
                             <TextBlock Text="Custom Vocabulary (comma-separated terms)" FontWeight="SemiBold" Margin="0,0,0,6"/>
                             <TextBox x:Name="VocabularyBox" Height="56" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,14"/>
 
+                            <CheckBox x:Name="AutoEnterCheck" Content="Auto-press Enter after pasting into external input field (松手自动回车)" Margin="0,0,0,10"/>
                             <CheckBox x:Name="SoundCheck" Content="Play subtle completion sound after insertion" Margin="0,0,0,14"/>
 
                             <Button Content="Save General Settings" Click="SaveGeneral_Click" HorizontalAlignment="Right"

@@ -334,9 +334,11 @@ public final class DictationSessionController {
                 return
             }
 
-            // If user's cursor is NOT inside an editable text field, copy to clipboard & notify in HUD + Draft Pad
-            guard self.focusTracker.hasEditableTextInputFocus() else {
-                NSLog("VoiceInput: No editable input field focused; copied transcript to clipboard.")
+            // If focused inside our own app OR cursor is NOT inside an editable text field,
+            // copy to clipboard ONLY (do not paste or press Enter).
+            let isOwnApp = (capturedTargetPID == ProcessInfo.processInfo.processIdentifier)
+            guard !isOwnApp && self.focusTracker.hasEditableTextInputFocus() else {
+                NSLog("VoiceInput: Own app or non-text focus; copied transcript to clipboard only.")
                 DictationHistoryStore.shared.append(
                     text: finalText,
                     engineLabel: self.settings.asrEngine.shortLabel,
@@ -351,13 +353,18 @@ public final class DictationSessionController {
                 }
                 self.onStatusMessage?("已复制到剪贴板 (⌘V 粘贴)")
                 self.hud.showTemporarySuccess("✓ 已复制到剪贴板 (⌘V)")
-                self.onDraftFallback?(finalText, "未检测到输入框，已自动复制")
+                self.onDraftFallback?(finalText, "已复制到剪贴板，未自动回车")
                 self.finishSessionIfCurrent(sessionID)
                 return
             }
 
             self.hud.hide(completion: nil)
-            let injectionResult = await self.textInjector.inject(finalText, validateFocus: validateFocus)
+            let shouldAutoEnter = self.settings.autoPressEnter
+            let injectionResult = await self.textInjector.inject(
+                finalText,
+                pressEnterAfterPaste: shouldAutoEnter,
+                validateFocus: validateFocus
+            )
 
             guard self.isCurrentSession(sessionID) else { return }
 
@@ -376,8 +383,11 @@ public final class DictationSessionController {
                     sound.volume = 0.22
                     sound.play()
                 }
-                self.hud.showTemporarySuccess("✓ 已插入 · 已复制到剪贴板 (⌘V)")
-                self.onDraftFallback?(finalText, "已插入并复制 · 悬停可编辑")
+                let toast = shouldAutoEnter
+                    ? "✓ 已插入并回车 · 已复制到剪贴板 (⌘V)"
+                    : "✓ 已插入 · 已复制到剪贴板 (⌘V)"
+                self.hud.showTemporarySuccess(toast)
+                self.onDraftFallback?(finalText, shouldAutoEnter ? "已自动回车 · 悬停可编辑" : "已插入并复制 · 悬停可编辑")
             case .skippedEmpty, .cancelled:
                 break
             case .failedFocusMismatch:

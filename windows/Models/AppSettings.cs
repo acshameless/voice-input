@@ -66,6 +66,7 @@ public sealed class AppSettings
     // Vocabulary & UX
     public string CustomVocabulary { get; set; } = "";
     public bool SoundFeedbackEnabled { get; set; } = true;
+    public bool AutoPressEnter { get; set; } = true;
 
     public List<DictationRecord> History { get; set; } = new();
 

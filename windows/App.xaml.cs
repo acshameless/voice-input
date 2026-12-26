@@ -156,8 +156,10 @@ public partial class App : System.Windows.Application
             }
 
             finalText = SmartPunctuator.Punctuate(finalText);
+            bool isOwnWindow = TextInjector.IsOwnProcessWindow(targetHwnd);
+            bool shouldAutoEnter = _settings.AutoPressEnter;
 
-            bool injected = await _injector.InjectAsync(finalText, targetHwnd);
+            bool injected = !isOwnWindow && await _injector.InjectAsync(finalText, targetHwnd, pressEnterAfterPaste: shouldAutoEnter);
             sw.Stop();
             _settings.AddHistory(finalText, _settings.Engine.ToString(), _settings.LanguageCode, (int)sw.ElapsedMilliseconds);
             if (injected)
@@ -167,22 +169,25 @@ public partial class App : System.Windows.Application
                     try { System.Windows.Clipboard.SetText(finalText); } catch { }
                 });
                 if (_settings.SoundFeedbackEnabled) SystemSounds.Asterisk.Play();
-                _hud.ShowTemporaryStatus("✓ 已插入 · 已复制到剪贴板 (Ctrl+V)", true);
+                var toast = shouldAutoEnter
+                    ? "✓ 已插入并回车 · 已复制到剪贴板 (Ctrl+V)"
+                    : "✓ 已插入 · 已复制到剪贴板 (Ctrl+V)";
+                _hud.ShowTemporaryStatus(toast, true);
             }
             else
             {
-                // Window focus changed: never discard! Copy to clipboard & notify via System Tray balloon.
+                // Own app window or focus changed: copy to clipboard ONLY (do nothing else)
                 await Dispatcher.InvokeAsync(() =>
                 {
                     try { System.Windows.Clipboard.SetText(finalText); } catch { }
                     _trayIcon.ShowBalloonTip(
                         3500,
                         "青竹传音符 · 已自动复制",
-                        $"窗口已切换，内容已存入剪贴板与历史记录，按 Ctrl+V 即可粘贴：\n{finalText[..Math.Min(finalText.Length, 80)]}",
+                        $"已复制到剪贴板，按 Ctrl+V 即可粘贴：\n{finalText[..Math.Min(finalText.Length, 80)]}",
                         ToolTipIcon.Info
                     );
                 });
-                _hud.ShowTemporaryStatus("已暂存至剪贴板 (Ctrl+V)", true);
+                _hud.ShowTemporaryStatus("✓ 已复制到剪贴板 (Ctrl+V)", true);
             }
         });
     }

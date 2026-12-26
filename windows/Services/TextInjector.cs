@@ -12,9 +12,20 @@ public sealed class TextInjector
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const ushort VK_CONTROL = 0x11;
     private const ushort VK_V = 0x56;
+    private const ushort VK_RETURN = 0x0D;
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    public static bool IsOwnProcessWindow(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(hWnd, out uint pid);
+        return pid == (uint)Environment.ProcessId;
+    }
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
@@ -42,22 +53,14 @@ public sealed class TextInjector
         public IntPtr dwExtraInfo;
     }
 
-    public async Task<bool> InjectAsync(string text, IntPtr expectedTargetWindow)
+    public async Task<bool> InjectAsync(string text, IntPtr expectedTargetWindow, bool pressEnterAfterPaste = false)
     {
         if (string.IsNullOrWhiteSpace(text)) return false;
-        if (expectedTargetWindow == IntPtr.Zero || GetForegroundWindow() != expectedTargetWindow)
+        if (expectedTargetWindow == IntPtr.Zero || IsOwnProcessWindow(expectedTargetWindow) || GetForegroundWindow() != expectedTargetWindow)
             return false;
-
-        string? previousText = null;
-        bool hadText = false;
 
         await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
         {
-            if (System.Windows.Clipboard.ContainsText())
-            {
-                hadText = true;
-                previousText = System.Windows.Clipboard.GetText();
-            }
             System.Windows.Clipboard.SetText(text);
         });
 
@@ -66,25 +69,26 @@ public sealed class TextInjector
 
         SendCtrlV();
 
-        // Restore original clipboard asynchronously after target app consumes Ctrl+V
-        _ = Task.Run(async () =>
+        if (pressEnterAfterPaste)
         {
-            await Task.Delay(200);
-            await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
+            await Task.Delay(55);
+            if (GetForegroundWindow() == expectedTargetWindow)
             {
-                try
-                {
-                    if (hadText && previousText != null && System.Windows.Clipboard.ContainsText() &&
-                        System.Windows.Clipboard.GetText() == text)
-                    {
-                        System.Windows.Clipboard.SetText(previousText);
-                    }
-                }
-                catch { }
-            });
-        });
+                SendEnter();
+            }
+        }
 
         return true;
+    }
+
+    private static void SendEnter()
+    {
+        var inputs = new INPUT[]
+        {
+            MakeKey(VK_RETURN, 0),
+            MakeKey(VK_RETURN, KEYEVENTF_KEYUP)
+        };
+        SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
     }
 
     private static void SendCtrlV()

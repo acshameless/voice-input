@@ -81,6 +81,7 @@ public final class SettingsViewModel: ObservableObject {
     // General: Custom vocabulary, Local Voice Profile & Sound feedback
     @Published public var customVocabulary: String = ""
     @Published public var soundFeedbackEnabled: Bool = true
+    @Published public var autoPressEnter: Bool = true
     @Published public var accentProfile: AccentProfile = .standard
     @Published public var learnedTerms: [String] = []
     @Published public var learnedDictationCount: Int = 0
@@ -192,6 +193,7 @@ public final class SettingsViewModel: ObservableObject {
         llmModel = settings.llmModel
         customVocabulary = settings.customVocabulary
         soundFeedbackEnabled = settings.soundFeedbackEnabled
+        autoPressEnter = settings.autoPressEnter
         accentProfile = PersonalVoiceProfileStore.shared.accent
         learnedTerms = PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 12)
         learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
@@ -218,6 +220,11 @@ public final class SettingsViewModel: ObservableObject {
     public func setSoundFeedback(_ enabled: Bool) {
         soundFeedbackEnabled = enabled
         settings.soundFeedbackEnabled = enabled
+    }
+
+    public func setAutoPressEnter(_ enabled: Bool) {
+        autoPressEnter = enabled
+        settings.autoPressEnter = enabled
     }
 
     public var filteredHistory: [DictationRecord] {
@@ -1426,6 +1433,22 @@ public struct AtelierSettingsRootView: View {
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                 }
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.autoPressEnter },
+                    set: { vm.setAutoPressEnter($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Auto-Press Enter after Insert (松手自动回车)")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Automatically presses Return after pasting into an external input field (never inside VoiceInput).")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
 
                 Divider()
 
