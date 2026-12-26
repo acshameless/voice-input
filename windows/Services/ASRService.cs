@@ -191,9 +191,16 @@ public sealed class ASRService
             psi.ArgumentList.Add("-m"); psi.ArgumentList.Add(LocalModelPath);
             psi.ArgumentList.Add("-f"); psi.ArgumentList.Add(tempWav);
             psi.ArgumentList.Add("-l"); psi.ArgumentList.Add(lang);
+            psi.ArgumentList.Add("-t"); psi.ArgumentList.Add(Math.Clamp(Environment.ProcessorCount / 2, 2, 4).ToString());
             psi.ArgumentList.Add("--flash-attn");
+            // Dynamic audio-ctx: 512 (~10s) gives ~3-6x faster encoder on short dictations!
+            int audioCtx = wavData.Length <= (44 + AudioCaptureService.TargetSampleRate * 2 * 9.5) ? 512 : 0;
+            psi.ArgumentList.Add("-ac"); psi.ArgumentList.Add(audioCtx.ToString());
             psi.ArgumentList.Add("-bo"); psi.ArgumentList.Add("1");
             psi.ArgumentList.Add("-bs"); psi.ArgumentList.Add("1");
+            psi.ArgumentList.Add("-nf");
+            psi.ArgumentList.Add("-mc"); psi.ArgumentList.Add("0");
+            psi.ArgumentList.Add("-sns");
             psi.ArgumentList.Add("--no-timestamps");
             psi.ArgumentList.Add("-nt");
             psi.ArgumentList.Add("-np");

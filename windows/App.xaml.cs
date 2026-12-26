@@ -162,8 +162,12 @@ public partial class App : System.Windows.Application
             _settings.AddHistory(finalText, _settings.Engine.ToString(), _settings.LanguageCode, (int)sw.ElapsedMilliseconds);
             if (injected)
             {
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    try { System.Windows.Clipboard.SetText(finalText); } catch { }
+                });
                 if (_settings.SoundFeedbackEnabled) SystemSounds.Asterisk.Play();
-                _hud.ShowTemporaryStatus("✓ Inserted", true);
+                _hud.ShowTemporaryStatus("✓ 已插入 · 已复制到剪贴板 (Ctrl+V)", true);
             }
             else
             {

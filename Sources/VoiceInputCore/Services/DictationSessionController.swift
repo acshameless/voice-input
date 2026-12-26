@@ -53,9 +53,9 @@ public final class WorkspaceFocusTracker: FocusTracking {
         NSWorkspace.shared.frontmostApplication?.processIdentifier
     }
 
-    /// Inspects macOS Accessibility to detect whether the user's cursor is currently inside
-    /// an editable text field / editor. Returns `false` when browsing read-only pages, Finder,
-    /// desktop, or non-text controls so VoiceInput copies to clipboard and notifies cleanly.
+    /// Inspects macOS Accessibility to detect whether the user's cursor is inside an input field / editor.
+    /// Uses opt-out on explicitly non-editable roles (Window, Button, Image, ScrollArea, Finder list, etc.)
+    /// so modern Chromium, Electron, IDE, and Terminal editors are never falsely treated as non-editable.
     public func hasEditableTextInputFocus() -> Bool {
         let systemWide = AXUIElementCreateSystemWide()
         var focusedRef: CFTypeRef?
@@ -65,35 +65,49 @@ public final class WorkspaceFocusTracker: FocusTracking {
         }
         let element = focusedRef as! AXUIElement
 
-        var roleRef: CFTypeRef?
-        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
-           let role = roleRef as? String {
-            let editableRoles: Set<String> = [
-                kAXTextFieldRole as String,
-                kAXTextAreaRole as String,
-                kAXComboBoxRole as String,
-                "AXSearchField"
-            ]
-            if editableRoles.contains(role) {
-                return true
-            }
-        }
-
-        // Check if AXValue is settable (custom text controls)
+        // 1. Explicit editable roles or settable text attributes -> definitely an input box
         var valueSettable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &valueSettable) == .success,
            valueSettable.boolValue {
             return true
         }
-
-        // Check if AXSelectedTextRange exists & is settable (web contenteditable, VS Code, Electron, Terminal)
         var rangeSettable = DarwinBoolean(false)
         if AXUIElementIsAttributeSettable(element, kAXSelectedTextRangeAttribute as CFString, &rangeSettable) == .success,
            rangeSettable.boolValue {
             return true
         }
 
-        return false
+        var roleRef: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleRef) == .success,
+           let role = roleRef as? String {
+            let nonEditableRoles: Set<String> = [
+                kAXWindowRole as String,
+                kAXApplicationRole as String,
+                kAXButtonRole as String,
+                kAXImageRole as String,
+                kAXToolbarRole as String,
+                kAXMenuBarRole as String,
+                kAXMenuRole as String,
+                kAXScrollAreaRole as String,
+                kAXSplitterRole as String,
+                kAXOutlineRole as String,
+                kAXTableRole as String,
+                kAXListRole as String,
+                kAXCheckBoxRole as String,
+                kAXRadioButtonRole as String,
+                kAXPopUpButtonRole as String,
+                kAXSliderRole as String,
+                kAXTabGroupRole as String,
+                kAXStaticTextRole as String
+            ]
+            if nonEditableRoles.contains(role) {
+                return false
+            }
+            // AXTextField, AXTextArea, AXComboBox, AXSearchField, AXWebArea, AXGroup, AXUnknown -> editable
+            return true
+        }
+
+        return true
     }
 }
 
@@ -363,11 +377,14 @@ public final class DictationSessionController {
                     languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
+                // Always keep latest transcript on clipboard so user can also Cmd+V anytime
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(finalText, forType: .string)
                 if self.settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Tink")) {
                     sound.volume = 0.22
                     sound.play()
                 }
-                self.hud.showTemporarySuccess("✓ Inserted")
+                self.hud.showTemporarySuccess("✓ 已插入 · 已复制到剪贴板 (⌘V)")
             case .skippedEmpty, .cancelled:
                 break
             case .failedFocusMismatch:
