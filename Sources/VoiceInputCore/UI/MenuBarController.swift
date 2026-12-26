@@ -115,7 +115,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         hotkeyParent.submenu = hotkeySubmenu
         menu.addItem(hotkeyParent)
 
-        // LLM Refinement submenu
+        // LLM Refinement submenu (single Settings entry — no redundant top-level duplicate)
         let llmParent = NSMenuItem(title: "LLM Refinement", action: nil, keyEquivalent: "")
         llmParent.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         let llmSubmenu = NSMenu(title: "LLM Refinement")
@@ -124,26 +124,20 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         llmSubmenu.addItem(llmEnableItem)
         llmSubmenu.addItem(.separator())
 
-        let llmSettingsSubItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenLLMSettings), keyEquivalent: "")
-        llmSettingsSubItem.target = self
-        llmSubmenu.addItem(llmSettingsSubItem)
+        let llmSettingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenLLMSettings), keyEquivalent: ",")
+        llmSettingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        llmSettingsItem.target = self
+        llmSubmenu.addItem(llmSettingsItem)
 
         llmParent.submenu = llmSubmenu
         menu.addItem(llmParent)
 
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenLLMSettings), keyEquivalent: ",")
-        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-        settingsItem.target = self
-        menu.addItem(settingsItem)
-
         let aboutItem = NSMenuItem(title: "About VoiceInput", action: #selector(handleOpenAbout), keyEquivalent: "")
         aboutItem.image = NSImage(systemSymbolName: "info.circle", accessibilityDescription: nil)
         aboutItem.target = self
         menu.addItem(aboutItem)
-
-        menu.addItem(.separator())
 
         let quitItem = NSMenuItem(title: "Quit VoiceInput", action: #selector(handleQuit), keyEquivalent: "q")
         quitItem.image = NSImage(systemSymbolName: "power", accessibilityDescription: nil)

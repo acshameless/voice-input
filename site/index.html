@@ -3,27 +3,34 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>VoiceInput · macOS 菜单栏语音输入</title>
-  <meta name="description" content="为 macOS 14+ 打造的轻量级菜单栏语音输入应用：按住热键实时流式转写，中文输入法安全粘贴，可选保守型 AI 纠错。">
+  <title>VoiceInput · 维也纳分离派美学与 macOS 语音输入</title>
+  <meta name="description" content="为 macOS 14+ 打造的轻量菜单栏语音输入：按住说话实时流式转写，中文输入法安全粘贴，可选保守型 AI 纠错。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%230F172A'/%3E%3Cstop offset='1' stop-color='%232563EB'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='url(%23g)'/%3E%3Cg fill='%23FFFFFF'%3E%3Crect x='14' y='24' width='5' height='16' rx='2.5'/%3E%3Crect x='22' y='18' width='5' height='28' rx='2.5'/%3E%3Crect x='30' y='13' width='5' height='38' rx='2.5'/%3E%3Crect x='38' y='19' width='5' height='26' rx='2.5'/%3E%3Crect x='46' y='23' width='5' height='18' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='4' y='4' width='56' height='56' rx='14' fill='%230D352E' stroke='%23C69A4B' stroke-width='2'/%3E%3Cg fill='%23E7C983'%3E%3Crect x='14' y='24' width='5' height='16' rx='2.5'/%3E%3Crect x='22' y='18' width='5' height='28' rx='2.5'/%3E%3Crect x='30' y='13' width='5' height='38' rx='2.5'/%3E%3Crect x='38' y='19' width='5' height='26' rx='2.5'/%3E%3Crect x='46' y='23' width='5' height='18' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
   <style>
     :root {
-      --bg: #070B14;
-      --bg-surface: #0E1525;
-      --bg-elevated: #141E33;
-      --border: rgba(255, 255, 255, 0.09);
-      --border-strong: rgba(255, 255, 255, 0.16);
-      --text: #F4F7FC;
-      --text-muted: #9AA8C4;
-      --accent: #3B82F6;
-      --accent-bright: #60A5FA;
-      --status-red: #FF453A;
-      --status-green: #30D158;
-      --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'PingFang SC', 'Hiragino Sans GB', sans-serif;
-      --text-heading: clamp(1.75rem, 3.2vw, 2.5rem);
+      --emerald: #0D352E;
+      --emerald-deep: #08241F;
+      --parchment: #F5F0E4;
+      --parchment-tint: #EBE3D1;
+      --ink: #1B1713;
+      --ink-muted: #564D42;
+      --ivory: #F8F3E8;
+      --ivory-muted: #C6D4CD;
+      --gold: #C69A4B;
+      --gold-bright: #DFBA72;
+      --gold-ink: #84601E;
+      --line-light: rgba(27, 23, 20, 0.14);
+      --line-dark: rgba(214, 179, 108, 0.28);
+      --status-red: #E5484D;
+      --status-green: #2FA866;
+
+      --font-display: 'Cormorant Garamond', 'Noto Serif SC', Georgia, serif;
+      --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', sans-serif;
+
+      --text-heading: clamp(1.875rem, 3.4vw, 2.75rem);
       --text-body: 1.0625rem;
       --text-sm: 0.875rem;
       --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
@@ -37,18 +44,17 @@
 
     html {
       scroll-behavior: smooth;
-      background-color: var(--bg);
-      color: var(--text);
+      background-color: var(--emerald);
+      color: var(--ink);
       font-family: var(--font-sans);
       -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
     }
 
     body {
-      background-color: var(--bg);
-      color: var(--text);
+      background-color: var(--parchment);
+      color: var(--ink);
       font-size: var(--text-body);
-      line-height: 1.65;
+      line-height: 1.7;
       overflow-x: hidden;
     }
 
@@ -57,11 +63,16 @@
       text-decoration: none;
     }
 
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
     .container {
       width: 100%;
-      max-width: 1120px;
+      max-width: 1140px;
       margin: 0 auto;
-      padding: 0 28px;
+      padding: 0 32px;
     }
 
     /* Header */
@@ -71,18 +82,19 @@
       left: 0;
       right: 0;
       z-index: 100;
-      height: 68px;
+      height: 70px;
       display: flex;
       align-items: center;
+      color: var(--ivory);
       border-bottom: 1px solid transparent;
-      transition: background-color 200ms var(--ease-out), border-color 200ms var(--ease-out), backdrop-filter 200ms var(--ease-out);
+      transition: background-color 220ms var(--ease-out), border-color 220ms var(--ease-out), color 220ms var(--ease-out);
     }
 
     .site-header.scrolled {
-      background-color: rgba(7, 11, 20, 0.78);
-      backdrop-filter: blur(18px);
-      -webkit-backdrop-filter: blur(18px);
-      border-bottom-color: var(--border);
+      background-color: rgba(13, 53, 46, 0.92);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom-color: var(--line-dark);
     }
 
     .header-inner {
@@ -95,289 +107,189 @@
     .brand {
       display: inline-flex;
       align-items: center;
-      gap: 11px;
-      font-size: 1.1875rem;
-      font-weight: 650;
-      letter-spacing: -0.02em;
-      color: var(--text);
+      gap: 12px;
+      font-family: var(--font-display);
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: var(--ivory);
     }
 
     .brand-mark {
       width: 28px;
       height: 28px;
-      border-radius: 7px;
+      border-radius: 6px;
+      border: 1px solid var(--gold);
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      background: linear-gradient(135deg, #132145 0%, #2563EB 100%);
-      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+      background-color: rgba(198, 154, 75, 0.12);
       flex-shrink: 0;
     }
 
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 28px;
+      gap: 30px;
       list-style: none;
     }
 
     .nav-links a {
       font-size: var(--text-sm);
       font-weight: 500;
-      color: var(--text-muted);
+      color: var(--ivory-muted);
       transition: color 160ms var(--ease-out);
     }
 
     .nav-links a:hover {
-      color: var(--text);
+      color: var(--gold-bright);
     }
 
-    /* Hero */
+    /* Hero: Full-Bleed Venetian Emerald Secession Salon */
     .hero {
       position: relative;
-      padding: 108px 0 76px;
-      text-align: center;
       background:
-        radial-gradient(64% 48% at 50% 0%, rgba(59, 130, 246, 0.22) 0%, rgba(37, 99, 235, 0.06) 46%, rgba(7, 11, 20, 0) 100%),
-        var(--bg);
+        radial-gradient(62% 52% at 50% 18%, rgba(198, 154, 75, 0.16) 0%, rgba(13, 53, 46, 0) 70%),
+        var(--emerald);
+      color: var(--ivory);
+      padding: 112px 0 84px;
+      text-align: center;
     }
 
     .hero h1 {
-      font-size: clamp(3rem, 6.5vw, 5.25rem);
-      font-weight: 700;
-      line-height: 1.02;
-      letter-spacing: -0.04em;
+      font-family: var(--font-display);
+      font-size: clamp(3.1rem, 7vw, 5.75rem);
+      font-weight: 600;
+      line-height: 1.04;
+      letter-spacing: -0.02em;
       text-wrap: balance;
-      max-width: 14ch;
+      color: var(--ivory);
       margin: 0 auto 20px;
-      background: linear-gradient(180deg, #FFFFFF 0%, #C9D8F6 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
     }
 
     .hero-copy {
       font-size: var(--text-body);
-      color: var(--text-muted);
-      max-width: 46ch;
-      margin: 0 auto 28px;
+      color: var(--ivory-muted);
+      max-width: 44ch;
+      margin: 0 auto 30px;
     }
 
-    .btn-primary {
+    .btn-gold {
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 10px;
       height: 48px;
-      padding: 0 26px;
+      padding: 0 28px;
       border-radius: 999px;
-      background-color: var(--accent);
-      color: #FFFFFF;
+      background-color: var(--gold);
+      color: var(--emerald-deep);
       font-size: var(--text-body);
       font-weight: 600;
-      border: 0;
+      border: 1px solid rgba(255, 245, 220, 0.35);
       cursor: pointer;
-      box-shadow: 0 12px 32px rgba(59, 130, 246, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.25);
-      transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out), box-shadow 160ms var(--ease-out);
+      transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out);
     }
 
-    .btn-primary:hover {
-      background-color: #2563EB;
+    .btn-gold:hover {
+      background-color: var(--gold-bright);
       transform: translateY(-1px);
-      box-shadow: 0 16px 36px rgba(59, 130, 246, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.28);
     }
 
-    .btn-primary:active {
+    .btn-gold:active {
       transform: translateY(0);
     }
 
-    /* Interactive macOS Desktop Stage */
-    .stage-wrap {
-      margin: 40px auto 0;
-      max-width: 960px;
-      text-align: left;
+    /* Framed Secession Poster + Live Interactive Stage */
+    .hero-frame {
+      position: relative;
+      max-width: 980px;
+      margin: 44px auto 0;
+      padding: 12px;
+      border: 1px solid var(--line-dark);
+      background-color: var(--emerald-deep);
+      box-shadow: 0 32px 84px rgba(0, 0, 0, 0.42);
     }
 
-    .mac-stage {
+    .hero-artwork-wrap {
       position: relative;
-      border-radius: 22px;
+      aspect-ratio: 16 / 9;
       overflow: hidden;
-      border: 1px solid var(--border-strong);
-      background:
-        radial-gradient(90% 80% at 50% 100%, rgba(59, 130, 246, 0.16) 0%, rgba(14, 21, 37, 0.94) 64%),
-        linear-gradient(180deg, #10182B 0%, #0A101E 100%);
-      box-shadow: 0 36px 90px rgba(0, 0, 0, 0.56);
+      background-color: var(--emerald);
     }
 
-    .mac-menubar {
-      height: 36px;
-      padding: 0 16px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      background-color: rgba(8, 12, 22, 0.72);
-      border-bottom: 1px solid var(--border);
-      font-size: var(--text-sm);
-      color: var(--text-muted);
-    }
-
-    .menubar-left, .menubar-right {
-      display: flex;
-      align-items: center;
-      gap: 16px;
-    }
-
-    .menubar-app {
-      font-weight: 600;
-      color: var(--text);
-    }
-
-    .menubar-mic {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      color: var(--text);
-      transition: color 180ms var(--ease-out);
-    }
-
-    .menubar-mic.is-recording {
-      color: var(--status-red);
-    }
-
-    .menubar-mic.is-refining {
-      color: var(--accent-bright);
-    }
-
-    .mac-desktop {
-      padding: 26px 28px 98px;
-      min-height: 320px;
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-    }
-
-    .editor-window {
+    .hero-artwork {
       width: 100%;
-      max-width: 720px;
-      border-radius: 14px;
-      background-color: rgba(13, 20, 36, 0.92);
-      border: 1px solid var(--border);
-      box-shadow: 0 20px 48px rgba(0, 0, 0, 0.35);
-      overflow: hidden;
+      height: 100%;
+      object-fit: cover;
     }
 
-    .editor-titlebar {
-      height: 40px;
-      padding: 0 16px;
+    .hero-stage-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      border-bottom: 1px solid var(--border);
-      background-color: rgba(255, 255, 255, 0.02);
+      gap: 20px;
+      padding: 18px 22px;
+      border-top: 1px solid var(--line-dark);
+      background-color: rgba(8, 36, 31, 0.96);
+      text-align: left;
+      flex-wrap: wrap;
     }
 
-    .traffic-lights {
-      display: flex;
-      gap: 7px;
-    }
-
-    .traffic-lights span {
-      width: 11px;
-      height: 11px;
-      border-radius: 50%;
-      background-color: rgba(255, 255, 255, 0.16);
-    }
-
-    .editor-title {
-      font-size: var(--text-sm);
-      color: var(--text-muted);
-    }
-
-    .ime-indicator {
-      font-size: var(--text-sm);
-      color: var(--text-muted);
-      font-variant-numeric: tabular-nums;
-      transition: color 180ms var(--ease-out);
-    }
-
-    .ime-indicator.is-switched {
-      color: var(--accent-bright);
-    }
-
-    .editor-body {
-      padding: 20px 24px;
-      min-height: 120px;
+    .stage-preview-text {
+      flex: 1 1 320px;
       font-size: var(--text-body);
-      color: var(--text);
-      line-height: 1.75;
+      color: var(--ivory);
+      min-height: 28px;
     }
 
-    .editor-placeholder {
-      color: var(--text-muted);
+    .stage-preview-text.muted {
+      color: var(--ivory-muted);
     }
 
-    .caret {
-      display: inline-block;
-      width: 2px;
-      height: 1.15em;
-      vertical-align: text-bottom;
-      background-color: var(--accent-bright);
-      margin-left: 2px;
-      animation: blink 1.05s steps(1) infinite;
-    }
-
-    @keyframes blink {
-      0%, 49% { opacity: 1; }
-      50%, 100% { opacity: 0; }
-    }
-
-    /* Interactive Hold Control */
-    .stage-control {
-      margin-top: 24px;
+    .stage-actions {
       display: flex;
       align-items: center;
-      justify-content: center;
       gap: 14px;
       flex-wrap: wrap;
     }
 
-    .hold-keycap {
+    .hold-key {
       display: inline-flex;
       align-items: center;
-      gap: 10px;
-      height: 44px;
+      gap: 9px;
+      height: 42px;
       padding: 0 20px;
-      border-radius: 12px;
-      border: 1px solid var(--border-strong);
-      background: linear-gradient(180deg, #1A2742 0%, #111A2E 100%);
-      color: var(--text);
+      border-radius: 999px;
+      border: 1px solid var(--gold);
+      background-color: rgba(198, 154, 75, 0.14);
+      color: var(--ivory);
       font-family: var(--font-sans);
       font-size: var(--text-sm);
       font-weight: 600;
       cursor: pointer;
       user-select: none;
       -webkit-user-select: none;
-      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-      transition: transform 120ms var(--ease-out), box-shadow 120ms var(--ease-out), border-color 160ms var(--ease-out);
+      transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out);
     }
 
-    .hold-keycap:hover {
-      border-color: rgba(96, 165, 250, 0.55);
+    .hold-key:hover {
+      background-color: rgba(198, 154, 75, 0.26);
     }
 
-    .hold-keycap.pressed {
-      transform: translateY(3px);
-      box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.1);
-      border-color: var(--accent-bright);
+    .hold-key.pressed {
+      background-color: var(--gold);
+      color: var(--emerald-deep);
+      transform: scale(0.98);
     }
 
-    .stage-hint {
+    .stage-status-note {
       font-size: var(--text-sm);
-      color: var(--text-muted);
+      color: var(--ivory-muted);
+      font-variant-numeric: tabular-nums;
     }
 
-    /* Floating Capsule HUD Simulation */
+    /* Floating Capsule HUD inside the Hero Artwork */
     .hud-capsule {
       position: absolute;
       bottom: 24px;
@@ -388,11 +300,11 @@
       height: 56px;
       padding: 0 20px 0 16px;
       border-radius: 28px;
-      background-color: rgba(20, 28, 46, 0.86);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.52);
+      background-color: rgba(10, 32, 28, 0.88);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(223, 186, 114, 0.48);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.48);
       display: inline-flex;
       align-items: center;
       gap: 12px;
@@ -419,8 +331,8 @@
     }
 
     .hud-dot.refining {
-      background-color: var(--accent-bright);
-      box-shadow: 0 0 10px var(--accent-bright);
+      background-color: var(--gold-bright);
+      box-shadow: 0 0 10px var(--gold-bright);
     }
 
     .hud-dot.success {
@@ -446,62 +358,79 @@
       width: 5.5px;
       height: 6px;
       border-radius: 3px;
-      background-color: rgba(255, 255, 255, 0.94);
+      background-color: var(--ivory);
       transition: height 80ms linear, opacity 180ms var(--ease-out);
     }
 
     .hud-text {
       font-size: var(--text-sm);
       font-weight: 500;
-      color: var(--text);
+      color: var(--ivory);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      min-width: 140px;
-      max-width: 460px;
+      min-width: 132px;
+      max-width: 440px;
     }
 
-    .hud-text.muted {
-      color: var(--text-muted);
-    }
+    .hud-text.muted { color: var(--ivory-muted); }
+    .hud-text.success { color: #7EE2A8; }
 
-    .hud-text.success {
-      color: var(--status-green);
-    }
-
-    /* Sections */
-    .section {
+    /* Sunlit Parchment Sections */
+    .salon {
       padding: 96px 0;
-      border-top: 1px solid var(--border);
+      border-top: 1px solid var(--line-light);
     }
 
-    .section-header {
-      max-width: 58ch;
+    .salon-head {
+      max-width: 56ch;
       margin-bottom: 48px;
     }
 
-    .section-header h2 {
+    .salon-head h2 {
+      font-family: var(--font-display);
       font-size: var(--text-heading);
-      font-weight: 700;
-      line-height: 1.16;
-      letter-spacing: -0.03em;
+      font-weight: 600;
+      line-height: 1.14;
+      letter-spacing: -0.02em;
       text-wrap: balance;
+      color: var(--ink);
       margin-bottom: 14px;
     }
 
-    .section-header p {
-      color: var(--text-muted);
+    .salon-head p {
+      color: var(--ink-muted);
       font-size: var(--text-body);
     }
 
-    /* Interactive Scenario Switcher (Segmented Control) */
+    /* Atelier Split */
+    .atelier-grid {
+      display: grid;
+      grid-template-columns: 1.05fr 1fr;
+      gap: 56px;
+      align-items: center;
+    }
+
+    .atelier-art {
+      padding: 10px;
+      background-color: var(--parchment-tint);
+      border: 1px solid var(--line-light);
+    }
+
+    .atelier-art img {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      object-fit: cover;
+    }
+
+    /* Segmented Scenario Control */
     .segmented {
       display: inline-flex;
       padding: 4px;
-      border-radius: 12px;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
-      margin-bottom: 32px;
+      border-radius: 999px;
+      background-color: var(--parchment-tint);
+      border: 1px solid var(--line-light);
+      margin-bottom: 24px;
       flex-wrap: wrap;
       gap: 4px;
     }
@@ -513,111 +442,103 @@
     }
 
     .segmented label {
-      padding: 8px 18px;
-      border-radius: 8px;
+      padding: 7px 18px;
+      border-radius: 999px;
       font-size: var(--text-sm);
       font-weight: 500;
-      color: var(--text-muted);
+      color: var(--ink-muted);
       cursor: pointer;
       transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
     }
 
     .segmented input:checked + label {
-      background-color: var(--bg-elevated);
-      color: var(--text);
-      box-shadow: inset 0 0 0 1px var(--border-strong);
+      background-color: var(--emerald);
+      color: var(--ivory);
     }
 
-    .scenario-panel {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 32px;
-      padding: 36px;
-      border-radius: 20px;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
+    .comparison-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
     }
 
-    .scenario-col h3 {
+    .comparison-row {
+      padding: 18px 20px;
+      background-color: var(--parchment-tint);
+      border-left: 3px solid var(--gold);
+    }
+
+    .comparison-row h3 {
       font-size: var(--text-sm);
       font-weight: 600;
-      color: var(--text-muted);
-      margin-bottom: 12px;
+      color: var(--gold-ink);
+      margin-bottom: 6px;
     }
 
-    .scenario-output {
+    .comparison-row p {
       font-size: var(--text-body);
-      color: var(--text);
-      padding: 18px 20px;
-      border-radius: 12px;
-      background-color: rgba(7, 11, 20, 0.65);
-      border: 1px solid var(--border);
-      min-height: 92px;
+      color: var(--ink);
     }
 
-    .scenario-note {
-      grid-column: 1 / -1;
-      color: var(--text-muted);
+    .comparison-note {
       font-size: var(--text-body);
-      padding-top: 8px;
-      border-top: 1px solid var(--border);
+      color: var(--ink-muted);
+      margin-top: 6px;
     }
 
-    /* Feature Rows (Editorial Hairline Grid, no card cages) */
-    .feature-list {
+    /* Editorial Feature Folio */
+    .folio-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
-      gap: 48px 56px;
+      gap: 44px 60px;
     }
 
-    .feature-item {
-      padding-top: 24px;
-      border-top: 1px solid var(--border);
+    .folio-item {
+      padding-top: 22px;
+      border-top: 1px solid var(--gold);
     }
 
-    .feature-item h3 {
-      font-size: var(--text-body);
-      font-weight: 650;
-      color: var(--text);
+    .folio-item h3 {
+      font-family: var(--font-display);
+      font-size: 1.5rem;
+      font-weight: 600;
+      color: var(--ink);
       margin-bottom: 10px;
     }
 
-    .feature-item p {
+    .folio-item p {
       font-size: var(--text-body);
-      color: var(--text-muted);
+      color: var(--ink-muted);
       max-width: 48ch;
     }
 
-    /* Pipeline Architecture */
+    /* Five-Stage Pipeline */
     .pipeline {
       display: grid;
       grid-template-columns: repeat(5, 1fr);
       gap: 20px;
-      padding: 32px 0 8px;
     }
 
     .pipe-step {
-      position: relative;
-      padding: 22px 20px;
-      border-radius: 14px;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
+      padding: 22px 18px;
+      background-color: var(--parchment-tint);
+      border-top: 2px solid var(--emerald);
     }
 
     .pipe-step h3 {
       font-size: var(--text-body);
       font-weight: 600;
+      color: var(--ink);
       margin-bottom: 8px;
-      color: var(--text);
     }
 
     .pipe-step p {
       font-size: var(--text-sm);
-      color: var(--text-muted);
-      line-height: 1.55;
+      color: var(--ink-muted);
+      line-height: 1.6;
     }
 
-    /* Privacy & Install Split */
+    /* Privacy & Direct Install */
     .two-col {
       display: grid;
       grid-template-columns: 1.1fr 1fr;
@@ -635,7 +556,7 @@
     .clean-list li {
       padding-left: 18px;
       position: relative;
-      color: var(--text-muted);
+      color: var(--ink-muted);
       font-size: var(--text-body);
     }
 
@@ -646,20 +567,19 @@
       top: 11px;
       width: 6px;
       height: 6px;
-      border-radius: 50%;
-      background-color: var(--accent-bright);
+      background-color: var(--gold-ink);
+      transform: rotate(45deg);
     }
 
     .clean-list strong {
-      color: var(--text);
+      color: var(--ink);
       font-weight: 600;
     }
 
-    /* Code Install Box */
     .install-box {
-      border-radius: 16px;
-      background-color: var(--bg-surface);
-      border: 1px solid var(--border);
+      background-color: var(--emerald);
+      color: var(--ivory);
+      border: 1px solid var(--line-dark);
       overflow: hidden;
     }
 
@@ -668,78 +588,81 @@
       align-items: center;
       justify-content: space-between;
       padding: 12px 18px;
-      border-bottom: 1px solid var(--border);
+      border-bottom: 1px solid var(--line-dark);
       font-size: var(--text-sm);
-      color: var(--text-muted);
+      color: var(--ivory-muted);
     }
 
     .copy-trigger {
       background: transparent;
       border: 0;
-      color: var(--accent-bright);
+      color: var(--gold-bright);
       font-family: var(--font-sans);
       font-size: var(--text-sm);
-      font-weight: 500;
+      font-weight: 600;
       cursor: pointer;
       padding: 4px 8px;
-      border-radius: 6px;
-      transition: background-color 160ms var(--ease-out);
+      transition: color 160ms var(--ease-out);
     }
 
     .copy-trigger:hover {
-      background-color: rgba(96, 165, 250, 0.12);
+      color: var(--ivory);
     }
 
     .install-code {
       padding: 20px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: var(--text-sm);
-      line-height: 1.75;
-      color: #DCE7FB;
+      line-height: 1.7;
+      color: var(--ivory);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
 
-    .download-band {
+    /* Closing Venetian Emerald Invitation */
+    .closing-band {
+      background-color: var(--emerald);
+      color: var(--ivory);
       text-align: center;
-      padding: 96px 0 104px;
-      border-top: 1px solid var(--border);
-      background: radial-gradient(60% 70% at 50% 100%, rgba(59, 130, 246, 0.14) 0%, rgba(7, 11, 20, 0) 100%);
+      padding: 96px 0;
+      border-top: 1px solid var(--line-dark);
     }
 
-    .download-band h2 {
+    .closing-band h2 {
+      font-family: var(--font-display);
       font-size: var(--text-heading);
-      font-weight: 700;
-      letter-spacing: -0.03em;
+      font-weight: 600;
       margin-bottom: 14px;
+      color: var(--ivory);
     }
 
-    .download-band p {
-      color: var(--text-muted);
-      max-width: 48ch;
+    .closing-band p {
+      color: var(--ivory-muted);
+      max-width: 46ch;
       margin: 0 auto 30px;
     }
 
-    .download-meta {
+    .closing-meta {
       margin-top: 18px;
       font-size: var(--text-sm);
-      color: var(--text-muted);
+      color: var(--ivory-muted);
     }
 
-    .download-meta a {
-      color: var(--accent-bright);
+    .closing-meta a {
+      color: var(--gold-bright);
     }
 
-    .download-meta a:hover {
+    .closing-meta a:hover {
       text-decoration: underline;
     }
 
     /* Footer */
     .site-footer {
-      border-top: 1px solid var(--border);
-      padding: 36px 0;
+      background-color: var(--emerald-deep);
+      color: var(--ivory-muted);
+      border-top: 1px solid var(--line-dark);
+      padding: 32px 0;
       font-size: var(--text-sm);
-      color: var(--text-muted);
     }
 
     .footer-inner {
@@ -756,15 +679,13 @@
     }
 
     .footer-links a:hover {
-      color: var(--text);
+      color: var(--gold-bright);
     }
 
-    @media (max-width: 900px) {
-      .scenario-panel,
-      .feature-list,
-      .two-col {
-        grid-template-columns: 1fr;
-      }
+    @media (max-width: 920px) {
+      .atelier-grid,
+      .folio-grid,
+      .two-col,
       .pipeline {
         grid-template-columns: 1fr;
       }
@@ -778,32 +699,27 @@
         gap: 16px;
       }
       .hero {
-        padding: 108px 0 64px;
+        padding: 98px 0 64px;
       }
-      .mac-desktop {
-        padding: 20px 16px 104px;
-        min-height: 330px;
+      .hero-frame {
+        padding: 8px;
       }
-      .editor-body {
-        padding: 18px;
-        min-height: 132px;
+      .hero-stage-bar {
+        padding: 14px 16px;
       }
       .hud-text {
-        min-width: 100px;
-        max-width: 180px;
+        min-width: 96px;
+        max-width: 170px;
       }
-      .section {
+      .salon {
         padding: 68px 0;
-      }
-      .scenario-panel {
-        padding: 22px;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
-      .caret, .hud-dot.pulsing { animation: none; }
-      .hud-capsule, .btn-primary, .hold-keycap { transition: none; }
+      .hud-dot.pulsing { animation: none; }
+      .hud-capsule, .btn-gold, .hold-key { transition: none; }
     }
   </style>
 </head>
@@ -812,20 +728,20 @@
     <div class="container header-inner">
       <a href="#" class="brand" aria-label="VoiceInput 首页">
         <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-            <rect x="2" y="9" width="2.6" height="6" rx="1.3" fill="#E0F2FE"/>
-            <rect x="6.3" y="6" width="2.6" height="12" rx="1.3" fill="#FFFFFF"/>
-            <rect x="10.7" y="3.5" width="2.6" height="17" rx="1.3" fill="#FFFFFF"/>
-            <rect x="15.1" y="6.5" width="2.6" height="11" rx="1.3" fill="#FFFFFF"/>
-            <rect x="19.4" y="8.5" width="2.6" height="7" rx="1.3" fill="#E0F2FE"/>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <rect x="2" y="9" width="2.6" height="6" rx="1.3" fill="#DFBA72"/>
+            <rect x="6.3" y="6" width="2.6" height="12" rx="1.3" fill="#F8F3E8"/>
+            <rect x="10.7" y="3.5" width="2.6" height="17" rx="1.3" fill="#F8F3E8"/>
+            <rect x="15.1" y="6.5" width="2.6" height="11" rx="1.3" fill="#F8F3E8"/>
+            <rect x="19.4" y="8.5" width="2.6" height="7" rx="1.3" fill="#DFBA72"/>
           </svg>
         </span>
         VoiceInput
       </a>
       <nav aria-label="主导航">
         <ul class="nav-links">
-          <li><a href="#scenarios">场景</a></li>
-          <li><a href="#features">特性</a></li>
+          <li><a href="#atelier">体验</a></li>
+          <li><a href="#craft">特性</a></li>
           <li><a href="#privacy">隐私</a></li>
           <li><a href="#download">下载</a></li>
         </ul>
@@ -836,141 +752,114 @@
   <main>
     <section class="hero">
       <div class="container">
-        <h1>按住说话，松手即达</h1>
-        <p class="hero-copy">为 macOS 14+ 打造的轻量菜单栏语音输入。实时流式转写、中文输入法安全粘贴与保守型 AI 纠错，一气呵成。</p>
-        <a class="btn-primary" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-          下载 macOS 版
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 2.5v7.75m0 0L4.75 7m3.25 3.25L11.25 7M3 13h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+        <h1>言出成章，落指无声</h1>
+        <p class="hero-copy">为 macOS 14+ 打造的菜单栏语音输入乐器。按住热键实时流式转写，中文输入法安全粘贴与可选 AI 保守纠错。</p>
+        <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
+          下载 macOS 安装包 (.dmg)
         </a>
 
-        <div class="stage-wrap">
-          <div class="mac-stage" aria-label="VoiceInput 交互演示">
-            <div class="mac-menubar">
-              <div class="menubar-left">
-                <span class="menubar-app">Notes</span>
-                <span>File</span>
-                <span>Edit</span>
+        <div class="hero-frame">
+          <div class="hero-artwork-wrap">
+            <img class="hero-artwork" src="assets/hero-secession.jpg" alt="维也纳分离派金色五柱声波艺术主视觉">
+            <div class="hud-capsule" id="hudCapsule" aria-live="polite">
+              <span class="hud-dot" id="hudDot"></span>
+              <div class="hud-waveform" id="hudWaveform" aria-hidden="true">
+                <span class="hud-bar"></span>
+                <span class="hud-bar"></span>
+                <span class="hud-bar"></span>
+                <span class="hud-bar"></span>
+                <span class="hud-bar"></span>
               </div>
-              <div class="menubar-right">
-                <span class="menubar-mic" id="menubarMic">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3zm5-3a1 1 0 1 0-2 0 3 3 0 0 1-6 0 1 1 0 1 0-2 0 5 5 0 0 0 4 4.9V19H9a1 1 0 1 0 0 2h6a1 1 0 1 0 0-2h-2v-3.1A5 5 0 0 0 17 11z"/>
-                  </svg>
-                  <span id="menubarStatus">待机</span>
-                </span>
-                <span>中文 (简)</span>
-              </div>
+              <span class="hud-text muted" id="hudText">Listening…</span>
             </div>
+          </div>
 
-            <div class="mac-desktop">
-              <div class="editor-window">
-                <div class="editor-titlebar">
-                  <div class="traffic-lights" aria-hidden="true">
-                    <span></span><span></span><span></span>
-                  </div>
-                  <span class="editor-title">会议纪要.md</span>
-                  <span class="ime-indicator" id="imeIndicator">拼音输入法</span>
-                </div>
-                <div class="editor-body" id="editorBody">
-                  <span class="editor-placeholder">按住下方按键，体验实时声波悬浮胶囊与中英混说纠错。</span><span class="caret"></span>
-                </div>
-              </div>
-
-              <div class="stage-control">
-                <button type="button" class="hold-keycap" id="holdDemoBtn">
-                  <span>按住测试听写</span>
-                </button>
-                <span class="stage-hint">支持鼠标长按或按住键盘 Space 键体验</span>
-              </div>
-
-              <div class="hud-capsule" id="hudCapsule" aria-live="polite">
-                <span class="hud-dot" id="hudDot"></span>
-                <div class="hud-waveform" id="hudWaveform" aria-hidden="true">
-                  <span class="hud-bar"></span>
-                  <span class="hud-bar"></span>
-                  <span class="hud-bar"></span>
-                  <span class="hud-bar"></span>
-                  <span class="hud-bar"></span>
-                </div>
-                <span class="hud-text muted" id="hudText">Listening...</span>
-              </div>
+          <div class="hero-stage-bar">
+            <div class="stage-preview-text muted" id="stagePreview">按住右侧按钮或键盘 Space 键，现场体验实时声波悬浮胶囊与中英混说纠错。</div>
+            <div class="stage-actions">
+              <span class="stage-status-note" id="stageStatus">拼音输入法 · 待机</span>
+              <button type="button" class="hold-key" id="holdDemoBtn">按住试听</button>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section" id="scenarios">
-      <div class="container">
-        <div class="section-header">
-          <h2>听得懂中英混说，也守得住你的原话</h2>
-          <p>默认开箱支持简体中文与五语切换；可选接入任意 OpenAI 兼容模型，只修正明显语音误识别，绝不擅自改写或删减内容。</p>
+    <section class="salon" id="atelier">
+      <div class="container atelier-grid">
+        <div class="atelier-art">
+          <img src="assets/craft-atelier.jpg" alt="维也纳书桌与金色声波纹样插画" loading="lazy">
         </div>
 
-        <div class="segmented" role="radiogroup" aria-label="听写场景切换">
-          <input type="radio" name="scenario" id="sc-mixed" value="mixed" checked>
-          <label for="sc-mixed">中英技术混说</label>
-          <input type="radio" name="scenario" id="sc-zh" value="zh">
-          <label for="sc-zh">纯中文直出</label>
-          <input type="radio" name="scenario" id="sc-multi" value="multi">
-          <label for="sc-multi">五语一键切换</label>
-        </div>
+        <div>
+          <div class="salon-head" style="margin-bottom: 24px;">
+            <h2>听得懂中英混说，也守得住你的原话</h2>
+            <p>默认开箱支持简体中文与五语切换；可选接入 Gemini、DeepSeek、OpenAI 或本机 Ollama，只修正明显误识别，绝不擅自改写。</p>
+          </div>
 
-        <div class="scenario-panel">
-          <div class="scenario-col">
-            <h3>语音识别原始转写</h3>
-            <div class="scenario-output" id="scInput">今天下午用配森写一个解析杰森数据的脚本，顺便提交到极特仓库。</div>
+          <div class="segmented" role="radiogroup" aria-label="听写场景切换">
+            <input type="radio" name="scenario" id="sc-mixed" value="mixed" checked>
+            <label for="sc-mixed">中英混说</label>
+            <input type="radio" name="scenario" id="sc-zh" value="zh">
+            <label for="sc-zh">纯中文直出</label>
+            <input type="radio" name="scenario" id="sc-multi" value="multi">
+            <label for="sc-multi">五语切换</label>
           </div>
-          <div class="scenario-col">
-            <h3>最终注入到光标处</h3>
-            <div class="scenario-output" id="scOutput">今天下午用 Python 写一个解析 JSON 数据的脚本，顺便提交到 Git 仓库。</div>
-          </div>
-          <p class="scenario-note" id="scNote">开启 LLM 保守纠错后，仅修正同音错字与英文技术词音译；若模型返回异常、截断或过度改写，自动回退原始转写。</p>
-        </div>
-      </div>
-    </section>
 
-    <section class="section" id="features">
-      <div class="container">
-        <div class="section-header">
-          <h2>为桌面高频输入打磨的每一处细节</h2>
-          <p>从 MacBook 内置键盘到 Mac mini 外接机械键盘，从原生应用到浏览器与 Electron 编辑器，保持安静、克制与可靠。</p>
-        </div>
-
-        <div class="feature-list">
-          <div class="feature-item">
-            <h3>可切换全局热键，不误触系统功能</h3>
-            <p>支持 Fn (Globe)、Right Option、Right Command、Right/Left Control 五种单键按住听写。Fn 模式下抑制系统表情选择器，按住期间触发任意组合键自动取消。</p>
-          </div>
-          <div class="feature-item">
-            <h3>实时声波悬浮胶囊与双端状态反馈</h3>
-            <p>无边框毛玻璃胶囊（NSPanel + hudWindow）不抢夺当前输入焦点；5 柱声波由真实音频 RMS 驱动，配合菜单栏红色呼吸图标与绿色注入确认，随时清楚软件正在工作。</p>
-          </div>
-          <div class="feature-item">
-            <h3>中文输入法安全粘贴，不丢原剪贴板</h3>
-            <p>注入前精准识别中/日/韩输入法并临时切换至 ABC/US 布局，防止输入法拦截 Cmd+V；粘贴完成后自动恢复原输入法，并在无并发改动时安全恢复原剪贴板。</p>
-          </div>
-          <div class="feature-item">
-            <h3>严格焦点绑定，杜绝贴错窗口</h3>
-            <p>按下热键瞬间绑定前台应用 PID 并监听窗口切换。识别或 AI 纠错期间若切到其他应用（含切走再切回），自动取消注入并在悬浮胶囊提示。</p>
+          <div class="comparison-stack">
+            <div class="comparison-row">
+              <h3>原始语音转写</h3>
+              <p id="scInput">今天下午用配森写一个解析杰森数据的脚本，顺便提交到极特仓库。</p>
+            </div>
+            <div class="comparison-row">
+              <h3>最终注入光标处</h3>
+              <p id="scOutput">今天下午用 Python 写一个解析 JSON 数据的脚本，顺便提交到 Git 仓库。</p>
+            </div>
+            <p class="comparison-note" id="scNote">开启 LLM 保守纠错后仅修同音错字与英文技术词；遇到网络异常、截断或过度改写自动回退原始转写。</p>
           </div>
         </div>
       </div>
     </section>
 
-    <section class="section">
+    <section class="salon" id="craft">
       <div class="container">
-        <div class="section-header">
-          <h2>从按键到文字落盘的完整管线</h2>
-          <p>全链路基于 Swift 原生框架构建，零第三方运行依赖，菜单栏常驻无 Dock 图标。</p>
+        <div class="salon-head">
+          <h2>克制、敏锐、恰如其分的桌面工艺</h2>
+          <p>遵循 macOS 原生设计语言与无障碍规范，在 MacBook 与 Mac mini 外接键盘上同样顺手。</p>
+        </div>
+
+        <div class="folio-grid">
+          <div class="folio-item">
+            <h3>可切换全局热键，不误触系统</h3>
+            <p>支持 Fn (Globe)、Right Option、Right Command、Right/Left Control 五种单键按住听写。Fn 模式抑制系统表情面板，触发组合键自动取消。</p>
+          </div>
+          <div class="folio-item">
+            <h3>真实声波胶囊与双端呼吸反馈</h3>
+            <p>56px 悬浮毛玻璃胶囊不抢夺输入焦点；5 柱声波由真实音频 RMS 驱动，配合菜单栏红色呼吸图标与绿色注入确认，并完整支持减弱动态效果与降低透明度。</p>
+          </div>
+          <div class="folio-item">
+            <h3>中文输入法安全粘贴与剪贴板保护</h3>
+            <p>注入前自动识别中/日/韩输入法并临时切换 ABC 布局，防止 Cmd+V 被输入法吞掉；粘贴后自动恢复原输入法，并在无并发改动时恢复原剪贴板。</p>
+          </div>
+          <div class="folio-item">
+            <h3>严格焦点绑定，绝不贴错窗口</h3>
+            <p>按下热键即绑定前台应用 PID 并持续监听窗口切换。等待识别或 AI 纠错期间只要切走过其他窗口，自动取消注入并在胶囊提示。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="salon">
+      <div class="container">
+        <div class="salon-head">
+          <h2>从按键到落字的五步声学管线</h2>
+          <p>全链路原生 Swift 构建，零第三方运行依赖，菜单栏常驻无 Dock 图标。</p>
         </div>
 
         <div class="pipeline">
           <div class="pipe-step">
             <h3>全局事件捕获</h3>
-            <p>CGEvent Tap 监听热键并绑定目标前台应用 PID，过滤合成按键与组合误触。</p>
+            <p>CGEvent Tap 监听热键并绑定目标应用 PID，过滤合成事件与组合误触。</p>
           </div>
           <div class="pipe-step">
             <h3>流式语音识别</h3>
@@ -978,11 +867,11 @@
           </div>
           <div class="pipe-step">
             <h3>防重入终态锁存</h3>
-            <p>松键同步切入停止态并锁存最终结果，避免快速连按导致重复注入。</p>
+            <p>松键同步切入停止态并锁存最终结果，避免快速连按重复注入。</p>
           </div>
           <div class="pipe-step">
             <h3>可选保守纠错</h3>
-            <p>支持 OpenAI、Gemini、DeepSeek 及本机 Ollama，内置防改写与截断回退。</p>
+            <p>内置 Gemini、DeepSeek、OpenAI、Ollama 一键预设与防改写守卫。</p>
           </div>
           <div class="pipe-step">
             <h3>安全焦点注入</h3>
@@ -992,23 +881,23 @@
       </div>
     </section>
 
-    <section class="section" id="privacy">
+    <section class="salon" id="privacy">
       <div class="container two-col">
         <div>
-          <div class="section-header" style="margin-bottom: 28px;">
+          <div class="salon-head" style="margin-bottom: 24px;">
             <h2>透明的数据边界与原生安全</h2>
-            <p>所有敏感配置与网络行为默认保守、可预期，不隐藏任何外发路径。</p>
+            <p>所有敏感配置与外发路径保持克制、明晰，无隐藏遥测。</p>
           </div>
           <ul class="clean-list">
-            <li><strong>Keychain 密钥存储</strong>：API Key 保存于 macOS Keychain（仅本机解锁可读），绝不落盘明文，支持在设置页彻底清空。</li>
+            <li><strong>Keychain 密钥存储</strong>：API Key 保存于 macOS Keychain（仅本机解锁可读），绝不落盘明文，支持在设置页一键清空。</li>
             <li><strong>强制 HTTPS 与防重定向</strong>：远程 LLM 端点强制 HTTPS，仅 localhost/127.0.0.1 允许 HTTP，拦截降级与跨源重定向。</li>
-            <li><strong>默认关闭外发</strong>：LLM 纠错默认关闭；开启后仅发送转写文本。Apple Speech 依据系统语言与离线模型情况在端侧或 Apple 服务器处理。</li>
+            <li><strong>默认关闭外发</strong>：LLM 纠错默认关闭；Apple Speech 依据系统语言与本机模型情况在端侧或 Apple 服务器处理。</li>
           </ul>
         </div>
 
         <div class="install-box">
           <div class="install-head">
-            <span>一行命令直接安装（无需克隆编译）</span>
+            <span>终端一行命令直接安装（自动校验 SHA-256）</span>
             <button type="button" class="copy-trigger" id="copyCmdBtn">复制命令</button>
           </div>
           <pre class="install-code" id="installCode">curl -fsSL https://raw.githubusercontent.com/acshameless/voice-input/main/install.sh | sh</pre>
@@ -1016,15 +905,15 @@
       </div>
     </section>
 
-    <section class="download-band" id="download">
+    <section class="closing-band" id="download">
       <div class="container">
         <h2>下载安装包，拖入应用程序即用</h2>
-        <p>免费开源（MIT 协议）。下载 .dmg 镜像拖进 Applications 即可运行，也支持上方一行命令自动校验并安装最新版。</p>
-        <a class="btn-primary" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
-          下载最新版 macOS 安装包 (.dmg)
+        <p>免费开源（MIT 协议）。下载 .dmg 镜像拖进 Applications 即可运行，无需克隆仓库或编译源码。</p>
+        <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
+          下载最新版 VoiceInput (.dmg)
         </a>
-        <p class="download-meta">
-          适用于 macOS 14.0+ (Apple Silicon) · 查看 <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">完整中文使用指南</a> 或 <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 源码仓库</a>
+        <p class="closing-meta">
+          适用于 macOS 14.0+ (Apple Silicon) · <a href="https://github.com/acshameless/voice-input/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">中文使用指南</a> · <a href="https://github.com/acshameless/voice-input" target="_blank" rel="noopener">GitHub 仓库</a>
         </p>
       </div>
     </section>
@@ -1043,20 +932,16 @@
 
   <script>
     (function () {
-      // Header scroll separation
       const header = document.getElementById('siteHeader');
-      const onScroll = () => {
-        header.classList.toggle('scrolled', window.scrollY > 16);
-      };
+      const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 16);
       window.addEventListener('scroll', onScroll, { passive: true });
       onScroll();
 
-      // Interactive scenario switcher
       const scenarios = {
         mixed: {
           input: '今天下午用配森写一个解析杰森数据的脚本，顺便提交到极特仓库。',
           output: '今天下午用 Python 写一个解析 JSON 数据的脚本，顺便提交到 Git 仓库。',
-          note: '开启 LLM 保守纠错后，仅修正同音错字与英文技术词音译；若模型返回异常、截断或过度改写，自动回退原始转写。'
+          note: '开启 LLM 保守纠错后仅修同音错字与英文技术词；遇到网络异常、截断或过度改写自动回退原始转写。'
         },
         zh: {
           input: '明早十点同步一下新版本的发布计划，确认没问题就直接上线。',
@@ -1065,7 +950,7 @@
         },
         multi: {
           input: '简体中文 / 繁體中文 / English / 日本語 / 한국어',
-          output: 'Let’s ship VoiceInput v0.0.2 right after the final check.',
+          output: 'Let’s ship VoiceInput right after the final check.',
           note: '菜单栏一键切换五种语言并持久化保存；录音与润色期间自动锁定语言菜单，确保状态一致。'
         }
       };
@@ -1075,24 +960,21 @@
       const scNote = document.getElementById('scNote');
       document.querySelectorAll('input[name="scenario"]').forEach((radio) => {
         radio.addEventListener('change', (e) => {
-          const data = scenarios[e.target.value];
-          if (!data) return;
-          scInput.textContent = data.input;
-          scOutput.textContent = data.output;
-          scNote.textContent = data.note;
+          const d = scenarios[e.target.value];
+          if (!d) return;
+          scInput.textContent = d.input;
+          scOutput.textContent = d.output;
+          scNote.textContent = d.note;
         });
       });
 
-      // Interactive Push-to-Talk HUD Demo
       const holdBtn = document.getElementById('holdDemoBtn');
       const hudCapsule = document.getElementById('hudCapsule');
       const hudDot = document.getElementById('hudDot');
       const hudText = document.getElementById('hudText');
       const hudBars = Array.from(document.querySelectorAll('#hudWaveform .hud-bar'));
-      const editorBody = document.getElementById('editorBody');
-      const imeIndicator = document.getElementById('imeIndicator');
-      const menubarMic = document.getElementById('menubarMic');
-      const menubarStatus = document.getElementById('menubarStatus');
+      const stagePreview = document.getElementById('stagePreview');
+      const stageStatus = document.getElementById('stageStatus');
 
       const barWeights = [0.5, 0.8, 1.0, 0.75, 0.55];
       const streamSteps = [
@@ -1107,12 +989,12 @@
       let isHolding = false;
       let waveTimer = null;
       let stepTimer = null;
-      let finishTimers = [];
-      let stepIndex = 0;
+      let timers = [];
+      let idx = 0;
 
-      function clearFinishTimers() {
-        finishTimers.forEach((id) => clearTimeout(id));
-        finishTimers = [];
+      function clearTimers() {
+        timers.forEach((id) => clearTimeout(id));
+        timers = [];
       }
 
       function animateBars(active, calm) {
@@ -1125,7 +1007,7 @@
           if (calm) {
             const h = 6 + Math.sin(Date.now() / 180 - i * 0.7) * 4 + 4;
             bar.style.height = h.toFixed(1) + 'px';
-            bar.style.opacity = '0.55';
+            bar.style.opacity = '0.6';
             return;
           }
           const level = 0.45 + Math.random() * 0.55;
@@ -1136,20 +1018,17 @@
         });
       }
 
-      function startDemoHold() {
+      function startHold() {
         if (isHolding) return;
-        clearFinishTimers();
+        clearTimers();
         isHolding = true;
-        stepIndex = 0;
+        idx = 0;
         holdBtn.classList.add('pressed');
-
-        menubarMic.classList.remove('is-refining');
-        menubarMic.classList.add('is-recording');
-        menubarStatus.textContent = '录音中';
+        stageStatus.textContent = '拼音输入法 · 录音中';
 
         hudDot.className = 'hud-dot pulsing';
         hudText.className = 'hud-text muted';
-        hudText.textContent = 'Listening...';
+        hudText.textContent = 'Listening…';
         hudCapsule.classList.add('visible');
 
         clearInterval(waveTimer);
@@ -1157,80 +1036,66 @@
 
         clearInterval(stepTimer);
         stepTimer = setInterval(() => {
-          if (stepIndex < streamSteps.length) {
+          if (idx < streamSteps.length) {
             hudText.className = 'hud-text';
-            hudText.textContent = streamSteps[stepIndex];
-            stepIndex += 1;
+            hudText.textContent = streamSteps[idx];
+            idx += 1;
           }
-        }, 320);
+        }, 300);
       }
 
-      function endDemoHold() {
+      function endHold() {
         if (!isHolding) return;
         isHolding = false;
         holdBtn.classList.remove('pressed');
         clearInterval(stepTimer);
 
-        // Refining phase
-        menubarMic.classList.remove('is-recording');
-        menubarMic.classList.add('is-refining');
-        menubarStatus.textContent = '润色中';
+        stageStatus.textContent = '拼音输入法 · AI 润色中';
         hudDot.className = 'hud-dot pulsing refining';
         hudText.className = 'hud-text muted';
-        hudText.textContent = 'Refining...';
+        hudText.textContent = 'Refining…';
 
         clearInterval(waveTimer);
         waveTimer = setInterval(() => animateBars(true, true), 90);
 
-        finishTimers.push(setTimeout(() => {
-          // Temporary CJK -> ABC switch simulation
-          imeIndicator.textContent = 'ABC (安全粘贴)';
-          imeIndicator.classList.add('is-switched');
+        timers.push(setTimeout(() => {
+          stageStatus.textContent = 'ABC (安全粘贴)';
         }, 420));
 
-        finishTimers.push(setTimeout(() => {
+        timers.push(setTimeout(() => {
           clearInterval(waveTimer);
           animateBars(false, false);
-
-          editorBody.innerHTML = finalRefined + '<span class="caret"></span>';
+          stagePreview.className = 'stage-preview-text';
+          stagePreview.textContent = finalRefined;
           hudDot.className = 'hud-dot success';
           hudText.className = 'hud-text success';
           hudText.textContent = '✓ Inserted';
-
-          menubarMic.classList.remove('is-refining');
-          menubarStatus.textContent = '待机';
+          stageStatus.textContent = '拼音输入法 · 已注入';
         }, 720));
 
-        finishTimers.push(setTimeout(() => {
-          imeIndicator.textContent = '拼音输入法';
-          imeIndicator.classList.remove('is-switched');
-        }, 980));
-
-        finishTimers.push(setTimeout(() => {
+        timers.push(setTimeout(() => {
           hudCapsule.classList.remove('visible');
+          stageStatus.textContent = '拼音输入法 · 待机';
         }, 1480));
       }
 
       holdBtn.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        startDemoHold();
+        startHold();
       });
-      window.addEventListener('pointerup', endDemoHold);
-      window.addEventListener('pointercancel', endDemoHold);
+      window.addEventListener('pointerup', endHold);
+      window.addEventListener('pointercancel', endHold);
 
       window.addEventListener('keydown', (e) => {
         if (e.code === 'Space' && !e.repeat && document.activeElement.tagName !== 'INPUT') {
           e.preventDefault();
-          startDemoHold();
+          startHold();
         }
       });
       window.addEventListener('keyup', (e) => {
-        if (e.code === 'Space') {
-          endDemoHold();
-        }
+        if (e.code === 'Space') endHold();
       });
 
-      // Copy command button
       const copyBtn = document.getElementById('copyCmdBtn');
       const installCode = document.getElementById('installCode');
       copyBtn.addEventListener('click', async () => {

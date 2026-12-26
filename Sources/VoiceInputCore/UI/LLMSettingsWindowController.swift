@@ -256,9 +256,10 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         revealKeyButton.target = self
         revealKeyButton.action = #selector(handleToggleRevealKey)
 
-        clearKeyButton.title = "Clear"
         clearKeyButton.bezelStyle = .rounded
+        clearKeyButton.image = NSImage(systemSymbolName: "xmark.circle", accessibilityDescription: "Clear API Key")
         clearKeyButton.toolTip = "Clear API Key"
+        clearKeyButton.setAccessibilityLabel("Clear API Key")
         clearKeyButton.target = self
         clearKeyButton.action = #selector(handleClearKey)
 
@@ -376,7 +377,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
             clearKeyButton.centerYAnchor.constraint(equalTo: apiKeyLabel.centerYAnchor),
             clearKeyButton.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
-            clearKeyButton.widthAnchor.constraint(equalToConstant: 54),
+            clearKeyButton.widthAnchor.constraint(equalToConstant: 32),
 
             revealKeyButton.centerYAnchor.constraint(equalTo: apiKeyLabel.centerYAnchor),
             revealKeyButton.trailingAnchor.constraint(equalTo: clearKeyButton.leadingAnchor, constant: -6),
