@@ -48,8 +48,8 @@ public final class TextInjector: TextInjecting {
     private let postPasteRetentionNanoseconds: UInt64
 
     public init(
-        cjkSwitchDelayNanoseconds: UInt64 = 30_000_000,
-        postPasteRetentionNanoseconds: UInt64 = 120_000_000
+        cjkSwitchDelayNanoseconds: UInt64 = 35_000_000,
+        postPasteRetentionNanoseconds: UInt64 = 210_000_000
     ) {
         self.cjkSwitchDelayNanoseconds = cjkSwitchDelayNanoseconds
         self.postPasteRetentionNanoseconds = postPasteRetentionNanoseconds
@@ -135,7 +135,8 @@ public final class TextInjector: TextInjecting {
         let retentionDelay = postPasteRetentionNanoseconds
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             if pressEnterAfterPaste {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.040) { [weak self] in
+                // Wait 95ms so Chromium/Electron/React controlled inputs finish hydrating Cmd+V before Return
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.095) { [weak self] in
                     guard let self = self, validateFocus() else { return }
                     _ = self.postReturnKey()
                 }
@@ -184,12 +185,15 @@ public final class TextInjector: TextInjecting {
     }
 
     private func postReturnKey() -> Bool {
-        let source = CGEventSource(stateID: .hidSystemState)
+        let source = CGEventSource(stateID: .privateState)
         let returnKeyCode = CGKeyCode(kVK_Return)
         guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: returnKeyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: source, virtualKey: returnKeyCode, keyDown: false) else {
             return false
         }
+        // Explicitly clear modifier flags so Return never inherits Cmd from the preceding Cmd+V
+        keyDown.flags = []
+        keyUp.flags = []
         keyDown.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
         keyUp.setIntegerValueField(.eventSourceUserData, value: VoiceInputEventMarker.syntheticEventTag)
         keyDown.post(tap: .cghidEventTap)

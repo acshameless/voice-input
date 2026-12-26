@@ -71,7 +71,7 @@ public sealed class TextInjector
 
         if (pressEnterAfterPaste)
         {
-            await Task.Delay(55);
+            await Task.Delay(95);
             if (GetForegroundWindow() == expectedTargetWindow)
             {
                 SendEnter();
