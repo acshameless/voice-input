@@ -173,7 +173,7 @@ public partial class App : System.Windows.Application
                     try { System.Windows.Clipboard.SetText(finalText); } catch { }
                     _trayIcon.ShowBalloonTip(
                         3500,
-                        "青竹传音笺 · 已自动复制",
+                        "青竹传音符 · 已自动复制",
                         $"窗口已切换，内容已存入剪贴板与历史记录，按 Ctrl+V 即可粘贴：\n{finalText[..Math.Min(finalText.Length, 80)]}",
                         ToolTipIcon.Info
                     );

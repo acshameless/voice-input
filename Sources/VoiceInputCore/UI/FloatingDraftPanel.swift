@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Compact, always-available Atelier Draft Pad ("青竹传音笺").
+/// Compact, always-available Atelier Draft Pad ("青竹传音符").
 /// Automatically appears when the user switches windows mid-transcription (so text is NEVER lost),
 /// and can also be summoned anytime from the Menu Bar to view, edit, or re-copy the latest transcript.
 @MainActor
@@ -106,7 +106,7 @@ private struct DraftPadView: View {
                 Image(systemName: "scroll.fill")
                     .font(.system(size: 11))
                     .foregroundColor(goldBright)
-                Text("青竹传音笺")
+                Text("青竹传音符")
                     .font(.system(size: 12, weight: .bold, design: .serif))
                     .foregroundColor(goldBright)
                 Text("· \(vm.notice)")

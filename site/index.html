@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>青竹传音 · VoiceInput — 青竹凝声，念起成章</title>
-  <meta name="description" content="取意《凡人修仙传》青竹蜂云之韵，为 macOS 与 Windows 打造的轻量极速语音输入：按住传音、智能语气标点、切窗暂存青竹传音笺，支持千问 Qwen3-ASR 与本地离线 Whisper。">
+  <title>青竹传音符 · VoiceInput — 青竹小轩，念起成章</title>
+  <meta name="description" content="取意《凡人修仙传》韩立「青竹小轩」之清雅与「传音符」之灵韵，为 macOS 与 Windows 打造的轻量极速语音输入：按住传音、智能语气标点、切窗暂存青竹传音符，支持千问 Qwen3-ASR 与本地离线 Whisper。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Noto+Serif+SC:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet">
@@ -736,7 +736,7 @@
             <rect x="19.4" y="8.5" width="2.6" height="7" rx="1.3" fill="#DFBA72"/>
           </svg>
         </span>
-        青竹传音 · VoiceInput
+        青竹传音符 · VoiceInput
       </a>
       <nav aria-label="主导航">
         <ul class="nav-links">
@@ -753,7 +753,7 @@
     <section class="hero">
       <div class="container">
         <h1>青竹凝声，念起成章</h1>
-        <p class="hero-copy">取意韩立「青竹蜂云」之灵韵，为 macOS 与 Windows 打造的极速传音法器。按住即录、智能语气标点、切窗自动暂存「青竹传音笺」，内置千问 Qwen3-ASR、本地离线 Whisper 与极速云端三宗引擎。</p>
+        <p class="hero-copy">取意韩立「青竹小轩」之清雅与「传音符」之灵韵，为 macOS 与 Windows 打造的极速语音输入法器。按住即录、智能语气标点、切窗自动暂存「青竹传音符」，内置千问 Qwen3-ASR、本地离线 Whisper 与极速云端三宗引擎。</p>
         <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
           <a class="btn-gold" href="https://github.com/acshameless/voice-input/releases/latest" target="_blank" rel="noopener">
             下载 macOS 版 (.dmg)
@@ -780,7 +780,7 @@
           </div>
 
           <div class="hero-stage-bar">
-            <div class="stage-preview-text muted" id="stagePreview">按住右侧按钮或键盘 Space 键，现场体验实时声波悬浮胶囊与中英混说纠错。</div>
+            <div class="stage-preview-text muted" id="stagePreview">按住右侧按钮，现场体验实时声波悬浮胶囊与中英混说纠错。</div>
             <div class="stage-actions">
               <span class="stage-status-note" id="stageStatus">拼音输入法 · 待机</span>
               <button type="button" class="hold-key" id="holdDemoBtn">按住试听</button>
@@ -799,7 +799,7 @@
         <div>
           <div class="salon-head" style="margin-bottom: 24px;">
             <h2>三宗至宝引擎，听得懂混说也守得住原话</h2>
-            <p>支持 Auto-Detect 自动识别中/英/日/韩/法语，依停顿与语气自动补全标点；窗口切换自动暂存「青竹传音笺」，绝不丢字。</p>
+            <p>支持 Auto-Detect 自动识别中/英/日/韩/法语，依停顿与语气自动补全标点；窗口切换自动暂存「青竹传音符」，绝不丢字。</p>
           </div>
 
           <div class="segmented" role="radiogroup" aria-label="听写场景切换">
@@ -1090,16 +1090,6 @@
       });
       window.addEventListener('pointerup', endHold);
       window.addEventListener('pointercancel', endHold);
-
-      window.addEventListener('keydown', (e) => {
-        if (e.code === 'Space' && !e.repeat && document.activeElement.tagName !== 'INPUT') {
-          e.preventDefault();
-          startHold();
-        }
-      });
-      window.addEventListener('keyup', (e) => {
-        if (e.code === 'Space') endHold();
-      });
 
       const copyBtn = document.getElementById('copyCmdBtn');
       const installCode = document.getElementById('installCode');

@@ -266,7 +266,7 @@ public final class DictationSessionController {
                 )
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(finalText, forType: .string)
-                self.onStatusMessage?("Focus changed — saved to 青竹传音笺")
+                self.onStatusMessage?("Focus changed — saved to 青竹传音符")
                 self.hud.showTemporaryNotice("Focus changed — cancelled")
                 self.onDraftFallback?(finalText, "窗口已切换，已自动复制")
                 self.finishSessionIfCurrent(sessionID)
@@ -302,7 +302,7 @@ public final class DictationSessionController {
                 )
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(finalText, forType: .string)
-                self.onStatusMessage?("Focus changed — saved to 青竹传音笺")
+                self.onStatusMessage?("Focus changed — saved to 青竹传音符")
                 self.hud.showTemporaryNotice("Focus changed — cancelled")
                 self.onDraftFallback?(finalText, "窗口已切换，已自动复制")
             case .failedCJKSwitch:
