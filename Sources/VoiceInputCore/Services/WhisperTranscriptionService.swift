@@ -143,6 +143,10 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
         recorder.start(
             sessionID: sessionID,
+            provisionalLanguage: language,
+            onProvisionalText: { [weak self] text in
+                self?.onPartialResult?(sessionID, text)
+            },
             onAudioLevel: { [weak self] level in
                 self?.onAudioLevel?(sessionID, level)
             },

@@ -391,8 +391,12 @@ public sealed class ASRService : IDisposable
         var full = trimmed.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? trimmed : trimmed + suffix;
         if (!Uri.TryCreate(full, UriKind.Absolute, out var uri))
             throw new InvalidOperationException("Invalid API Base URL.");
-        bool isLocal = uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || uri.Host == "127.0.0.1";
-        if (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && isLocal))
+        bool isLocalOrLan = uri.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || uri.Host == "127.0.0.1"
+            || uri.Host.EndsWith(".local", StringComparison.OrdinalIgnoreCase)
+            || uri.Host.StartsWith("192.168.", StringComparison.Ordinal)
+            || uri.Host.StartsWith("10.", StringComparison.Ordinal);
+        if (uri.Scheme != Uri.UriSchemeHttps && !(uri.Scheme == Uri.UriSchemeHttp && isLocalOrLan))
             throw new InvalidOperationException("Remote API URL must use HTTPS (HTTP is only allowed for localhost).");
         return uri;
     }

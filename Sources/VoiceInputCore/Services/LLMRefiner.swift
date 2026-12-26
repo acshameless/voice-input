@@ -163,7 +163,7 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         }
 
         if scheme == "http" {
-            if allowedLoopbackHosts.contains(host) {
+            if allowedLoopbackHosts.contains(host) || LANASRDiscoveryService.isPrivateOrLoopbackHost(host) {
                 return url
             }
             throw LLMRefinerError.insecureBaseURL
@@ -182,8 +182,8 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             return false
         }
 
-        // Enforce HTTPS/loopback policy on redirect target
-        if targetScheme == "http" && !allowedLoopbackHosts.contains(targetHost) {
+        // Enforce HTTPS/loopback/private-LAN policy on redirect target
+        if targetScheme == "http" && !allowedLoopbackHosts.contains(targetHost) && !LANASRDiscoveryService.isPrivateOrLoopbackHost(targetHost) {
             return false
         }
         if targetScheme != "https" && targetScheme != "http" {

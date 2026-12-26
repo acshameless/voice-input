@@ -30,6 +30,9 @@ public final class AppSettings {
         public static let autoPressEnter = "VoiceInput.autoPressEnter"
         public static let sendVoiceProfileToLLM = "VoiceInput.sendVoiceProfileToLLM"
         public static let didShowAutoEnterOnboarding = "VoiceInput.didShowAutoEnterOnboarding"
+        public static let smartAppProfilesEnabled = "VoiceInput.smartAppProfilesEnabled"
+        public static let voiceIsolationEnabled = "VoiceInput.voiceIsolationEnabled"
+        public static let provisionalPreviewEnabled = "VoiceInput.provisionalPreviewEnabled"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -183,6 +186,42 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue, forKey: Keys.didShowAutoEnterOnboarding)
+        }
+    }
+
+    /// Smart Per-App Profiles (default `true`): suppresses accidental Auto-Enter in Terminals/IDEs/Docs.
+    public var smartAppProfilesEnabled: Bool {
+        get {
+            if defaults.object(forKey: Keys.smartAppProfilesEnabled) == nil { return true }
+            return defaults.bool(forKey: Keys.smartAppProfilesEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.smartAppProfilesEnabled)
+            notifySettingsChanged()
+        }
+    }
+
+    /// macOS VoiceProcessingIO neural noise suppression & echo cancellation (default `true`).
+    public var voiceIsolationEnabled: Bool {
+        get {
+            if defaults.object(forKey: Keys.voiceIsolationEnabled) == nil { return true }
+            return defaults.bool(forKey: Keys.voiceIsolationEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.voiceIsolationEnabled)
+            notifySettingsChanged()
+        }
+    }
+
+    /// Dual-stage Provisional -> Committed live preview while using batch engines (Local Whisper / Cloud / LAN).
+    public var provisionalPreviewEnabled: Bool {
+        get {
+            if defaults.object(forKey: Keys.provisionalPreviewEnabled) == nil { return true }
+            return defaults.bool(forKey: Keys.provisionalPreviewEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.provisionalPreviewEnabled)
+            notifySettingsChanged()
         }
     }
 

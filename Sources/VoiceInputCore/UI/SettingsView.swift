@@ -475,12 +475,13 @@ public struct AtelierSettingsRootView: View {
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
                             .frame(width: 58, alignment: .leading)
-                        ForEach([ASRProviderPreset.siliconFlow, .groq, .openAI, .custom], id: \.rawValue) { preset in
+                        ForEach([ASRProviderPreset.siliconFlow, .groq, .openAI, .localWhisper, .custom], id: \.rawValue) { preset in
                             let label: String = {
                                 switch preset {
                                 case .siliconFlow: return "SiliconFlow"
                                 case .groq: return "Groq"
                                 case .openAI: return "OpenAI"
+                                case .localWhisper: return "LAN Node"
                                 default: return "Custom"
                                 }
                             }()
@@ -490,14 +491,31 @@ public struct AtelierSettingsRootView: View {
                         }
                     }
 
-                    if vm.fastCloudPreset == .custom {
+                    if vm.fastCloudPreset == .custom || vm.fastCloudPreset == .localWhisper {
                         HStack(spacing: 8) {
                             Text("Base URL")
                                 .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                                 .frame(width: 58, alignment: .leading)
-                            TextField("https://api.example.com/v1", text: $vm.fastCloudBaseURL)
+                            TextField(vm.fastCloudPreset == .localWhisper ? "http://192.168.1.50:8080/v1" : "https://api.example.com/v1", text: $vm.fastCloudBaseURL)
                                 .textFieldStyle(.roundedBorder)
+                            if vm.fastCloudPreset == .localWhisper {
+                                Button(vm.isScanningLAN ? "Scanning…" : "Scan LAN") {
+                                    vm.scanLANNodes()
+                                }
+                                .controlSize(.small)
+                                .disabled(vm.isScanningLAN)
+                            }
+                        }
+                        if vm.fastCloudPreset == .localWhisper && !vm.discoveredLANNodes.isEmpty {
+                            HStack(spacing: 6) {
+                                Spacer().frame(width: 58)
+                                ForEach(vm.discoveredLANNodes) { node in
+                                    chipButton(title: "\(node.name) (\(node.host))", selected: vm.fastCloudBaseURL == node.baseURL) {
+                                        vm.selectLANNode(node)
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -661,31 +679,38 @@ public struct AtelierSettingsRootView: View {
         }
     }
 
-    // MARK: - Tab 3: Dictation History
+    // MARK: - Tab 3: Transcript Inbox & Clipboard History (青竹传音箱)
 
     private var historyView: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Dictation History")
+                    Text("青竹传音箱 · Inbox & Clipboard")
                         .font(.system(size: 22, weight: .bold, design: .serif))
-                    Text("Last 50 transcripts saved locally for 1-click re-copy and latency inspection.")
+                    Text("Compare Raw vs. Refined transcripts or restore any previous clipboard entry in 1 click.")
                         .font(.system(size: 12.5))
                         .foregroundColor(.secondary)
                 }
                 Spacer()
-                if !vm.historyRecords.isEmpty {
-                    Button("Clear All", role: .destructive) {
-                        vm.clearHistory()
-                    }
-                    .controlSize(.small)
+                if vm.inboxSegment == 0 && !vm.historyRecords.isEmpty {
+                    Button("Clear Transcripts", role: .destructive) { vm.clearHistory() }
+                        .controlSize(.small)
+                } else if vm.inboxSegment == 1 && !vm.clipboardRecords.isEmpty {
+                    Button("Clear Clipboard", role: .destructive) { vm.clearClipboardHistory() }
+                        .controlSize(.small)
                 }
             }
+
+            Picker("", selection: $vm.inboxSegment) {
+                Text("Transcripts (\(vm.historyRecords.count))").tag(0)
+                Text("Clipboard History (\(vm.clipboardRecords.count))").tag(1)
+            }
+            .pickerStyle(.segmented)
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
                     .foregroundColor(.secondary)
-                TextField("Search transcripts…", text: $vm.historySearch)
+                TextField(vm.inboxSegment == 0 ? "Search transcripts…" : "Search clipboard history…", text: $vm.historySearch)
                     .textFieldStyle(.plain)
                 if !vm.historySearch.isEmpty {
                     Button { vm.historySearch = "" } label: {
@@ -699,65 +724,141 @@ public struct AtelierSettingsRootView: View {
             .background(RoundedRectangle(cornerRadius: 8).fill(cardSurface))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(cardBorder, lineWidth: 1))
 
-            if vm.filteredHistory.isEmpty {
-                VStack(spacing: 8) {
-                    Image(systemName: "waveform.and.mic")
-                        .font(.system(size: 28))
-                        .foregroundColor(goldAccent.opacity(0.7))
-                    Text(vm.historyRecords.isEmpty ? "No dictations recorded yet" : "No matching transcripts")
-                        .font(.system(size: 13.5, weight: .medium))
-                    Text("Hold \(vm.hotkey.shortLabel) anywhere on macOS to dictate.")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 48)
-                .background(RoundedRectangle(cornerRadius: 12).fill(cardSurface))
-                .overlay(RoundedRectangle(cornerRadius: 12).stroke(cardBorder, lineWidth: 1))
-            } else {
-                LazyVStack(spacing: 8) {
-                    ForEach(vm.filteredHistory) { record in
-                        HStack(alignment: .top, spacing: 10) {
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(record.text)
-                                    .font(.system(size: 13))
-                                    .textSelection(.enabled)
-                                HStack(spacing: 8) {
-                                    Text(record.timestamp, style: .time)
-                                    Text("•")
-                                    Text(record.engineLabel)
-                                    Text("•")
-                                    Text(record.languageLabel)
-                                    Text("•")
-                                    Text("\(record.latencyMs) ms")
-                                        .foregroundColor(goldAccent)
+            if vm.inboxSegment == 0 {
+                if vm.filteredHistory.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "waveform.and.mic")
+                            .font(.system(size: 28))
+                            .foregroundColor(goldAccent.opacity(0.7))
+                        Text(vm.historyRecords.isEmpty ? "No dictations recorded yet" : "No matching transcripts")
+                            .font(.system(size: 13.5, weight: .medium))
+                        Text("Hold \(vm.hotkey.shortLabel) anywhere on macOS to dictate (or double-tap for hands-free).")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(cardSurface))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(cardBorder, lineWidth: 1))
+                } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(vm.filteredHistory) { record in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(record.text)
+                                        .font(.system(size: 13))
+                                        .textSelection(.enabled)
+                                    if record.hasDistinctRawText, let raw = record.rawText {
+                                        Text("Raw: \(raw)")
+                                            .font(.system(size: 11))
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                    HStack(spacing: 8) {
+                                        Text(record.timestamp, style: .time)
+                                        if let app = record.sourceAppName, !app.isEmpty {
+                                            Text("•")
+                                            Text(app).foregroundColor(.primary.opacity(0.75))
+                                        }
+                                        Text("•")
+                                        Text(record.engineLabel)
+                                        Text("•")
+                                        Text(record.languageLabel)
+                                        Text("•")
+                                        Text("\(record.latencyMs) ms")
+                                            .foregroundColor(goldAccent)
+                                    }
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(.secondary)
                                 }
-                                .font(.system(size: 10.5))
-                                .foregroundColor(.secondary)
-                            }
-                            Spacer()
-                            HStack(spacing: 4) {
-                                Button {
-                                    vm.copyHistoryRecord(record)
-                                } label: {
-                                    Image(systemName: vm.copiedRecordID == record.id ? "checkmark" : "doc.on.doc")
-                                        .foregroundColor(vm.copiedRecordID == record.id ? statusGreen : .primary)
-                                }
-                                .controlSize(.small)
-                                .help("Copy to clipboard")
+                                Spacer()
+                                HStack(spacing: 4) {
+                                    if record.hasDistinctRawText {
+                                        Button("Raw") { vm.copyRawHistoryRecord(record) }
+                                            .controlSize(.small)
+                                            .help("Copy original unrefined ASR text")
+                                    }
+                                    Button {
+                                        vm.copyHistoryRecord(record)
+                                    } label: {
+                                        Image(systemName: vm.copiedRecordID == record.id ? "checkmark" : "doc.on.doc")
+                                            .foregroundColor(vm.copiedRecordID == record.id ? statusGreen : .primary)
+                                    }
+                                    .controlSize(.small)
+                                    .help("Copy final text to clipboard")
 
-                                Button {
-                                    vm.deleteHistoryRecord(record.id)
-                                } label: {
-                                    Image(systemName: "trash")
+                                    Button {
+                                        vm.deleteHistoryRecord(record.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .controlSize(.small)
+                                    .help("Delete entry")
                                 }
-                                .controlSize(.small)
-                                .help("Delete entry")
                             }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(cardSurface))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(cardBorder, lineWidth: 1))
                         }
-                        .padding(12)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(cardSurface))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(cardBorder, lineWidth: 1))
+                    }
+                }
+            } else {
+                if vm.filteredClipboardHistory.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "doc.on.clipboard")
+                            .font(.system(size: 28))
+                            .foregroundColor(goldAccent.opacity(0.7))
+                        Text("No clipboard history yet")
+                            .font(.system(size: 13.5, weight: .medium))
+                        Text("Your previous clipboard items are safely archived here before every dictation paste.")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 48)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(cardSurface))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(cardBorder, lineWidth: 1))
+                } else {
+                    LazyVStack(spacing: 8) {
+                        ForEach(vm.filteredClipboardHistory) { item in
+                            HStack(alignment: .top, spacing: 10) {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(item.text)
+                                        .font(.system(size: 12.5))
+                                        .lineLimit(3)
+                                        .textSelection(.enabled)
+                                    HStack(spacing: 8) {
+                                        Text(item.timestamp, style: .time)
+                                        Text("•")
+                                        Text(item.sourceLabel).foregroundColor(goldAccent)
+                                    }
+                                    .font(.system(size: 10.5))
+                                    .foregroundColor(.secondary)
+                                }
+                                Spacer()
+                                HStack(spacing: 4) {
+                                    Button {
+                                        vm.copyClipboardRecord(item)
+                                    } label: {
+                                        Image(systemName: vm.copiedClipboardID == item.id ? "checkmark" : "arrow.uturn.left.circle")
+                                            .foregroundColor(vm.copiedClipboardID == item.id ? statusGreen : .primary)
+                                    }
+                                    .controlSize(.small)
+                                    .help("Restore to system clipboard")
+
+                                    Button {
+                                        vm.deleteClipboardRecord(item.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .controlSize(.small)
+                                    .help("Delete entry")
+                                }
+                            }
+                            .padding(12)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(cardSurface))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(cardBorder, lineWidth: 1))
+                        }
                     }
                 }
             }
@@ -811,6 +912,9 @@ public struct AtelierSettingsRootView: View {
                         .buttonStyle(.plain)
                     }
                 }
+                Text("Tip: Hold for Push-to-Talk, or double-tap quickly to lock hands-free continuous dictation (tap again to finish).")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardSurface))
@@ -846,6 +950,54 @@ public struct AtelierSettingsRootView: View {
                         Text("Auto-Press Enter after Insert (松手自动回车)")
                             .font(.system(size: 12.5, weight: .medium))
                         Text("Automatically presses Return after pasting into an external input field (never inside VoiceInput).")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.smartAppProfilesEnabled },
+                    set: { vm.setSmartAppProfiles($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Smart Per-App Profiles (按应用智能策略)")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Automatically suppresses Auto-Enter in Terminals, IDEs (VS Code / Cursor / Xcode), and Docs/Mail while keeping instant send in Chat apps.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.voiceIsolationEnabled },
+                    set: { vm.setVoiceIsolation($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Hardware Voice Isolation (系统级神经降噪 VoiceProcessingIO)")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Uses macOS CoreAudio neural noise suppression & echo cancellation to filter keyboard clicks and cafe chatter.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.provisionalPreviewEnabled },
+                    set: { vm.setProvisionalPreview($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Dual-Stage Live Preview (双阶段实时预览 → 最终精修)")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Streams live provisional words in the capsule while recording with Local Whisper / Cloud / LAN ASR, then commits the high-accuracy final text.")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                     }

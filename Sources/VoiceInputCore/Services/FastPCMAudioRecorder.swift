@@ -1,6 +1,7 @@
 import Accelerate
 import AVFoundation
 import Foundation
+import Speech
 
 public enum PCMAudioRecorderError: LocalizedError {
     case invalidInputFormat
@@ -62,6 +63,8 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
     private var activeSessionID: UInt64 = 0
     private var isRecording = false
     private var lastLevelDispatchTime: CFAbsoluteTime = 0
+    private var provisionalRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var provisionalTask: SFSpeechRecognitionTask?
 
     public init() {}
 
@@ -78,6 +81,8 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
 
     public func start(
         sessionID: UInt64,
+        provisionalLanguage: RecognitionLanguage? = nil,
+        onProvisionalText: (@Sendable (String) -> Void)? = nil,
         onAudioLevel: @escaping @Sendable (Double) -> Void,
         onError: @escaping @Sendable (Error) -> Void
     ) {
@@ -102,11 +107,41 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
             if engine.isRunning { engine.stop() }
 
             let inputNode = engine.inputNode
+            // Feature #8: Enable macOS hardware VoiceProcessingIO neural noise suppression & echo cancellation
+            let wantVoiceIsolation = AppSettings.shared.voiceIsolationEnabled
+            if inputNode.isVoiceProcessingEnabled != wantVoiceIsolation {
+                try? inputNode.setVoiceProcessingEnabled(wantVoiceIsolation)
+            }
+
             let inputFormat = inputNode.outputFormat(forBus: 0)
             guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
                 self.reusableEngine = nil
                 self.failSession(sessionID, error: PCMAudioRecorderError.invalidInputFormat, onError: onError)
                 return
+            }
+
+            // Feature #2: Dual-stage Provisional -> Committed live preview using the SAME audio tap
+            self.stopProvisionalLocked()
+            var livePreviewRequest: SFSpeechAudioBufferRecognitionRequest?
+            if let lang = provisionalLanguage,
+               let previewCallback = onProvisionalText,
+               AppSettings.shared.provisionalPreviewEnabled,
+               SFSpeechRecognizer.authorizationStatus() == .authorized,
+               let recognizer = SFSpeechRecognizer(locale: lang.locale),
+               recognizer.isAvailable {
+                let req = SFSpeechAudioBufferRecognitionRequest()
+                req.shouldReportPartialResults = true
+                req.taskHint = .dictation
+                let task = recognizer.recognitionTask(with: req) { [weak self] result, _ in
+                    guard let self = self, let text = result?.bestTranscription.formattedString, !text.isEmpty else { return }
+                    DispatchQueue.main.async {
+                        guard self.isSessionActive(sessionID) else { return }
+                        previewCallback(text)
+                    }
+                }
+                self.provisionalRequest = req
+                self.provisionalTask = task
+                livePreviewRequest = req
             }
 
             guard let targetFormat = AVAudioFormat(
@@ -129,6 +164,7 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
 
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
                 guard let self = self else { return }
+                livePreviewRequest?.append(buffer)
 
                 // Throttle main-thread waveform callbacks to ~30 fps (>= 33ms)
                 let now = CFAbsoluteTimeGetCurrent()
@@ -200,6 +236,7 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                 }
 
                 if isStillActive, let engine = self.reusableEngine {
+                    self.stopProvisionalLocked()
                     engine.inputNode.removeTap(onBus: 0)
                     if engine.isRunning { engine.stop() }
                     engine.prepare()
@@ -237,12 +274,21 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
 
         if shouldStop {
             audioQueue.async { [weak self] in
-                guard let self = self, let engine = self.reusableEngine else { return }
+                guard let self = self else { return }
+                self.stopProvisionalLocked()
+                guard let engine = self.reusableEngine else { return }
                 engine.inputNode.removeTap(onBus: 0)
                 if engine.isRunning { engine.stop() }
                 engine.prepare()
             }
         }
+    }
+
+    private func stopProvisionalLocked() {
+        provisionalRequest?.endAudio()
+        provisionalTask?.cancel()
+        provisionalRequest = nil
+        provisionalTask = nil
     }
 
     /// Gentle energy-based VAD silence trimmer: keeps generous 350ms natural padding and

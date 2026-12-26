@@ -4,14 +4,23 @@ public struct DictationRecord: Identifiable, Codable, Equatable, Sendable {
     public let id: UUID
     public let timestamp: Date
     public let text: String
+    public let rawText: String?
+    public let sourceAppName: String?
     public let engineLabel: String
     public let languageLabel: String
     public let latencyMs: Int
+
+    public var hasDistinctRawText: Bool {
+        guard let raw = rawText?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return false }
+        return raw != text
+    }
 
     public init(
         id: UUID = UUID(),
         timestamp: Date = Date(),
         text: String,
+        rawText: String? = nil,
+        sourceAppName: String? = nil,
         engineLabel: String,
         languageLabel: String,
         latencyMs: Int
@@ -19,6 +28,8 @@ public struct DictationRecord: Identifiable, Codable, Equatable, Sendable {
         self.id = id
         self.timestamp = timestamp
         self.text = text
+        self.rawText = rawText
+        self.sourceAppName = sourceAppName
         self.engineLabel = engineLabel
         self.languageLabel = languageLabel
         self.latencyMs = latencyMs
@@ -55,12 +66,22 @@ public final class DictationHistoryStore: @unchecked Sendable {
         return cache
     }
 
-    public func append(text: String, engineLabel: String, languageLabel: String, latencyMs: Int) {
+    public func append(
+        text: String,
+        rawText: String? = nil,
+        sourceAppName: String? = nil,
+        engineLabel: String,
+        languageLabel: String,
+        latencyMs: Int
+    ) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let trimmedRaw = rawText?.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let record = DictationRecord(
             text: trimmed,
+            rawText: (trimmedRaw?.isEmpty == false) ? trimmedRaw : nil,
+            sourceAppName: sourceAppName,
             engineLabel: engineLabel,
             languageLabel: languageLabel,
             latencyMs: max(0, latencyMs)

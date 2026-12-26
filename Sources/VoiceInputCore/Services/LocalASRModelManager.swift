@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 public enum LocalModelDownloadState: Equatable, Sendable {
@@ -124,6 +125,7 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
     private static func findBinary(named name: String) -> URL? {
         var candidates: [String] = []
         if let resourcePath = Bundle.main.resourcePath {
+            candidates.append((resourcePath as NSString).appendingPathComponent("bin/\(name)"))
             candidates.append((resourcePath as NSString).appendingPathComponent(name))
         }
         candidates.append(contentsOf: [
@@ -137,6 +139,19 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
             }
         }
         return nil
+    }
+
+    public static func sha256Hex(of fileURL: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: fileURL) else { return nil }
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while autoreleasepool(invoking: {
+            let chunk = handle.readData(ofLength: 1_048_576)
+            if chunk.isEmpty { return false }
+            hasher.update(data: chunk)
+            return true
+        }) {}
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     public static func findBrewBinary() -> URL? {

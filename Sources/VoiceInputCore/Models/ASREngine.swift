@@ -50,7 +50,7 @@ public enum ASRProviderPreset: Int, CaseIterable {
         case .dashScope: return "Alibaba DashScope (Qwen3-ASR · Top CJK+EN+JA+KO)"
         case .siliconFlow: return "SiliconFlow (SenseVoiceSmall · China Low-Latency)"
         case .openAI: return "OpenAI (GPT-4o Transcribe / Whisper)"
-        case .localWhisper: return "Local Whisper HTTP Server"
+        case .localWhisper: return "Local / LAN Whisper Server (局域网算力节点)"
         case .custom: return "Custom (OpenAI Compatible)"
         }
     }
@@ -83,7 +83,8 @@ public enum ASRProviderPreset: Int, CaseIterable {
         if lower.contains("dashscope.aliyuncs.com") { return .dashScope }
         if lower.contains("siliconflow.cn") { return .siliconFlow }
         if lower.contains("api.openai.com") { return .openAI }
-        if lower.contains("localhost") || lower.contains("127.0.0.1") { return .localWhisper }
+        if lower.contains("localhost") || lower.contains("127.0.0.1") || lower.contains(".local") ||
+            lower.contains("192.168.") || lower.contains("10.") { return .localWhisper }
         return .custom
     }
 }

@@ -92,7 +92,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func bindCallbacks() {
         fnMonitor.onFnDown = { [weak self] in
-            self?.handleFnDownWithPermissionCheck()
+            self?.handleFnDownWithPermissionCheck(handsFreeLocked: false)
+        }
+
+        fnMonitor.onFnToggleLocked = { [weak self] in
+            self?.handleFnDownWithPermissionCheck(handsFreeLocked: true)
         }
 
         fnMonitor.onFnUp = { [weak self] in
@@ -277,7 +281,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
     }
 
-    private func handleFnDownWithPermissionCheck() {
+    private func handleFnDownWithPermissionCheck(handsFreeLocked: Bool = false) {
         let usingNonApple = settings.isUsingNonAppleASR
         let states = SpeechRecognizerService.currentPermissionStates()
 
@@ -304,7 +308,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        sessionController.handleFnDown()
+        if handsFreeLocked {
+            sessionController.handleFnToggleLocked()
+        } else {
+            sessionController.handleFnDown()
+        }
     }
 
     private func syncMenuBarStatus(for state: DictationSessionController.SessionState) {

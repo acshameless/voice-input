@@ -1117,4 +1117,40 @@ final class VoiceInputTests: XCTestCase {
         let text = try await service.transcribeWAV(wavData: wav, configuration: dashConfig)
         XCTAssertEqual(text, "千问三语识别测试成功")
     }
+
+    func testVoiceInput20FeaturesClipboardPerAppLANDoubleTapLock() {
+        // 1. ClipboardHistoryStore dedup + ordering + delete
+        let clip = ClipboardHistoryStore(defaults: defaults)
+        clip.append(text: "old-secret-code", sourceLabel: "Previous Clipboard")
+        clip.append(text: "dictated line", sourceLabel: "Cursor")
+        clip.append(text: "old-secret-code", sourceLabel: "Previous Clipboard") // bubbles to top
+        XCTAssertEqual(clip.records.count, 2)
+        XCTAssertEqual(clip.records.first?.text, "old-secret-code")
+
+        // 2. Per-App Profile Auto-Enter safety
+        XCTAssertEqual(AppProfileRuleEngine.classify(bundleID: "com.apple.Terminal"), .terminalOrIDE)
+        XCTAssertEqual(AppProfileRuleEngine.classify(bundleID: "com.tencent.xinWeChat"), .chatOrIM)
+        XCTAssertFalse(AppProfileRuleEngine.shouldAutoPressEnter(globalAutoEnter: true, smartProfilesEnabled: true, category: .terminalOrIDE))
+        XCTAssertTrue(AppProfileRuleEngine.shouldAutoPressEnter(globalAutoEnter: true, smartProfilesEnabled: true, category: .chatOrIM))
+        XCTAssertTrue(AppProfileRuleEngine.shouldAutoPressEnter(globalAutoEnter: true, smartProfilesEnabled: false, category: .terminalOrIDE))
+
+        // 3. Private LAN host validation (RFC1918 + .local allowed, public HTTP rejected)
+        XCTAssertTrue(LANASRDiscoveryService.isPrivateOrLoopbackHost("192.168.1.50"))
+        XCTAssertTrue(LANASRDiscoveryService.isPrivateOrLoopbackHost("10.0.0.12"))
+        XCTAssertTrue(LANASRDiscoveryService.isPrivateOrLoopbackHost("gpu-box.local"))
+        XCTAssertFalse(LANASRDiscoveryService.isPrivateOrLoopbackHost("api.example.com"))
+        XCTAssertNoThrow(try LLMRefiner.validatedEndpointURL(baseURL: "http://192.168.1.50:8080/v1"))
+
+        // 4. Double-Tap Toggle Lock (Hands-Free Mode)
+        var sm = FnKeyStateMachine(hotkey: .fn)
+        XCTAssertEqual(sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false, timestamp: 1.0), .fnDown(suppressEvent: true))
+        XCTAssertEqual(sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: false, hasOtherModifiers: false, timestamp: 1.1), .fnUp(suppressEvent: true))
+        XCTAssertEqual(sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false, timestamp: 1.25), .fnToggleLocked(suppressEvent: true))
+        XCTAssertTrue(sm.isToggleLocked)
+        // Release does NOT stop recording while locked
+        XCTAssertEqual(sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: false, hasOtherModifiers: false, timestamp: 1.35), .none(suppressEvent: true))
+        // Pressing again stops hands-free recording
+        XCTAssertEqual(sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false, timestamp: 5.0), .fnUp(suppressEvent: true))
+        XCTAssertFalse(sm.isToggleLocked)
+    }
 }

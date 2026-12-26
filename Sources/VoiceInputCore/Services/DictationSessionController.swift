@@ -218,6 +218,14 @@ public final class DictationSessionController {
     }
 
     public func handleFnDown() {
+        startNewSession(handsFreeLocked: false)
+    }
+
+    public func handleFnToggleLocked() {
+        startNewSession(handsFreeLocked: true)
+    }
+
+    private func startNewSession(handsFreeLocked: Bool) {
         // Allow starting a brand-new recording even while prior session(s) are still transcribing or refining!
         guard activeRecordingID == nil else { return }
 
@@ -241,9 +249,14 @@ public final class DictationSessionController {
             activeRecordingID = sessionID
             onStatusMessage?(nil)
             refreshDerivedState()
-            let placeholder = inFlightSessions.count > 1
-                ? "Listening… (并行 \(inFlightSessions.count - 1))"
-                : "Listening…"
+            let placeholder: String
+            if handsFreeLocked {
+                placeholder = "🔒 连续口述中 · 再按一次结束"
+            } else if inFlightSessions.count > 1 {
+                placeholder = "Listening… (并行 \(inFlightSessions.count - 1))"
+            } else {
+                placeholder = "Listening…"
+            }
             if settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Pop")) {
                 sound.volume = 0.12
                 sound.play()
@@ -334,6 +347,8 @@ public final class DictationSessionController {
 
             let latencyMs = Int((CFAbsoluteTimeGetCurrent() - stopStartTime) * 1000)
             let langWithTone = "\(sessionLang.shortLabel) · \(tone.rawValue)"
+            let capturedTargetPID = self.inFlightSessions[sessionID]?.targetAppPID
+            let targetAppInfo = AppProfileRuleEngine.appInfo(forPID: capturedTargetPID)
 
             // Focus validator (fail-closed, includes per-session A->B->A latch, re-checked right before Cmd+V)
             let validateFocus: @MainActor () -> Bool = { [weak self] in
@@ -350,33 +365,40 @@ public final class DictationSessionController {
                 NSLog("VoiceInput: Focus changed during dictation \(sessionID); saving to Draft Pad & clipboard.")
                 DictationHistoryStore.shared.append(
                     text: finalText,
+                    rawText: rawText,
+                    sourceAppName: targetAppInfo.name,
                     engineLabel: self.settings.asrEngine.shortLabel,
                     languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
+                ClipboardHistoryStore.shared.captureCurrentSystemClipboard(sourceLabel: "Previous Clipboard")
+                ClipboardHistoryStore.shared.append(text: finalText, sourceLabel: targetAppInfo.name ?? "VoiceInput")
                 if !self.isInjecting {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(finalText, forType: .string)
                 }
-                self.onStatusMessage?("Focus changed — saved to 青竹传音符")
+                self.onStatusMessage?("Focus changed — saved to 青竹传音箱")
                 if self.activeRecordingID == nil {
                     self.hud.showTemporaryNotice("Focus changed — cancelled")
                 }
-                self.onDraftFallback?(finalText, "窗口已切换，已自动复制")
+                self.onDraftFallback?(finalText, "窗口已切换，已存传音箱并复制")
                 self.removeSession(sessionID)
                 return
             }
 
-            let capturedTargetPID = self.inFlightSessions[sessionID]?.targetAppPID
             let isOwnApp = (capturedTargetPID == ProcessInfo.processInfo.processIdentifier)
             guard !isOwnApp && self.focusTracker.hasEditableTextInputFocus() else {
                 NSLog("VoiceInput: Own app or non-text focus; copied transcript to clipboard only.")
                 DictationHistoryStore.shared.append(
                     text: finalText,
+                    rawText: rawText,
+                    sourceAppName: targetAppInfo.name,
                     engineLabel: self.settings.asrEngine.shortLabel,
                     languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
+                ClipboardHistoryStore.shared.captureCurrentSystemClipboard(sourceLabel: "Previous Clipboard")
+                ClipboardHistoryStore.shared.append(text: finalText, sourceLabel: targetAppInfo.name ?? "VoiceInput")
                 if !self.isInjecting {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(finalText, forType: .string)
@@ -402,10 +424,18 @@ public final class DictationSessionController {
             self.isInjecting = true
             defer { self.isInjecting = false }
 
+            // Preserve prior clipboard into Clipboard History before paste, then let TextInjector restore it cleanly!
+            ClipboardHistoryStore.shared.captureCurrentSystemClipboard(sourceLabel: "Previous Clipboard")
+            ClipboardHistoryStore.shared.append(text: finalText, sourceLabel: targetAppInfo.name ?? "VoiceInput")
+
             if self.activeRecordingID == nil {
                 self.hud.hide(completion: nil)
             }
-            let shouldAutoEnter = self.settings.autoPressEnter
+            let shouldAutoEnter = AppProfileRuleEngine.shouldAutoPressEnter(
+                globalAutoEnter: self.settings.autoPressEnter,
+                smartProfilesEnabled: self.settings.smartAppProfilesEnabled,
+                category: targetAppInfo.category
+            )
             let injectionResult = await self.textInjector.inject(
                 finalText,
                 pressEnterAfterPaste: shouldAutoEnter,
@@ -418,40 +448,44 @@ public final class DictationSessionController {
             case .injected:
                 DictationHistoryStore.shared.append(
                     text: finalText,
+                    rawText: rawText,
+                    sourceAppName: targetAppInfo.name,
                     engineLabel: self.settings.asrEngine.shortLabel,
                     languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
-                // Always keep latest transcript on clipboard so user can also Cmd+V anytime
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(finalText, forType: .string)
                 if self.settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Tink")) {
                     sound.volume = 0.22
                     sound.play()
                 }
                 if self.activeRecordingID == nil {
                     let toast = shouldAutoEnter
-                        ? "✓ 已插入并回车 (\(latencyMs)ms) · ⌘V"
-                        : "✓ 已插入 (\(latencyMs)ms) · ⌘V"
+                        ? "✓ 已插入并回车 (\(latencyMs)ms) · 原剪贴板已保留"
+                        : "✓ 已插入 (\(latencyMs)ms) · 原剪贴板已保留"
                     self.hud.showTemporarySuccess(toast)
                 }
-                self.onDraftFallback?(finalText, shouldAutoEnter ? "已自动回车 · 悬停可编辑" : "已插入并复制 · 悬停可编辑")
+                let hint = shouldAutoEnter
+                    ? "已自动回车 · 原剪贴板已保留"
+                    : (self.settings.autoPressEnter ? "终端/文档防误发回车 · 已插入" : "已插入 · 原剪贴板已保留")
+                self.onDraftFallback?(finalText, hint)
             case .skippedEmpty, .cancelled:
                 break
             case .failedFocusMismatch:
                 DictationHistoryStore.shared.append(
                     text: finalText,
+                    rawText: rawText,
+                    sourceAppName: targetAppInfo.name,
                     engineLabel: self.settings.asrEngine.shortLabel,
                     languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(finalText, forType: .string)
-                self.onStatusMessage?("Focus changed — saved to 青竹传音符")
+                self.onStatusMessage?("Focus changed — saved to 青竹传音箱")
                 if self.activeRecordingID == nil {
                     self.hud.showTemporaryNotice("Focus changed — cancelled")
                 }
-                self.onDraftFallback?(finalText, "窗口已切换，已自动复制")
+                self.onDraftFallback?(finalText, "窗口已切换，已存传音箱并复制")
             case .failedCJKSwitch:
                 self.onStatusMessage?("Failed to switch CJK input source; paste cancelled")
                 if self.activeRecordingID == nil {

@@ -83,16 +83,26 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var customVocabulary: String = ""
     @Published public var soundFeedbackEnabled: Bool = true
     @Published public var autoPressEnter: Bool = true
+    @Published public var smartAppProfilesEnabled: Bool = true
+    @Published public var voiceIsolationEnabled: Bool = true
+    @Published public var provisionalPreviewEnabled: Bool = true
     @Published public var accentProfile: AccentProfile = .standard
     @Published public var learnedTerms: [String] = []
     @Published public var learnedDictationCount: Int = 0
     @Published public var voiceprintFilterEnabled: Bool = true
     @Published public var voiceprintSamplesCount: Int = 0
 
-    // Dictation History
+    // LAN ASR Discovery
+    @Published public var discoveredLANNodes: [DiscoveredLANNode] = []
+    @Published public var isScanningLAN: Bool = false
+
+    // Transcript Inbox & Clipboard History
+    @Published public var inboxSegment: Int = 0 // 0 = Transcripts, 1 = Clipboard
     @Published public var historyRecords: [DictationRecord] = []
+    @Published public var clipboardRecords: [ClipboardRecord] = []
     @Published public var historySearch: String = ""
     @Published public var copiedRecordID: UUID?
+    @Published public var copiedClipboardID: UUID?
 
     // Permissions health
     @Published public var axGranted: Bool = false
@@ -103,9 +113,11 @@ public final class SettingsViewModel: ObservableObject {
     private let refiner: LLMRefining
     private let modelManager: LocalASRModelManager
     private let historyStore: DictationHistoryStore
+    private let clipboardStore: ClipboardHistoryStore
     private let whisperTester = WhisperTranscriptionService()
     private var settingsObserver: NSObjectProtocol?
     private var historyObserver: NSObjectProtocol?
+    private var clipboardObserver: NSObjectProtocol?
 
     public var onSettingsChanged: (() -> Void)?
     public var onSelectHotkey: ((PushToTalkKey) -> Void)?
@@ -117,12 +129,14 @@ public final class SettingsViewModel: ObservableObject {
         settings: AppSettings = .shared,
         refiner: LLMRefining = LLMRefiner(),
         modelManager: LocalASRModelManager = .shared,
-        historyStore: DictationHistoryStore = .shared
+        historyStore: DictationHistoryStore = .shared,
+        clipboardStore: ClipboardHistoryStore = .shared
     ) {
         self.settings = settings
         self.refiner = refiner
         self.modelManager = modelManager
         self.historyStore = historyStore
+        self.clipboardStore = clipboardStore
         reloadFromSettings()
         refreshPermissions()
 
@@ -144,6 +158,20 @@ public final class SettingsViewModel: ObservableObject {
                 self?.historyRecords = self?.historyStore.records ?? []
             }
         }
+        clipboardObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputClipboardHistoryDidChange,
+            object: clipboardStore,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.clipboardRecords = self?.clipboardStore.records ?? []
+            }
+        }
+        LANASRDiscoveryService.shared.onNodesUpdated = { [weak self] nodes in
+            Task { @MainActor [weak self] in
+                self?.discoveredLANNodes = nodes
+            }
+        }
     }
 
     deinit {
@@ -151,6 +179,9 @@ public final class SettingsViewModel: ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         if let observer = historyObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = clipboardObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -198,12 +229,16 @@ public final class SettingsViewModel: ObservableObject {
         customVocabulary = settings.customVocabulary
         soundFeedbackEnabled = settings.soundFeedbackEnabled
         autoPressEnter = settings.autoPressEnter
+        smartAppProfilesEnabled = settings.smartAppProfilesEnabled
+        voiceIsolationEnabled = settings.voiceIsolationEnabled
+        provisionalPreviewEnabled = settings.provisionalPreviewEnabled
         accentProfile = PersonalVoiceProfileStore.shared.accent
         learnedTerms = PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 12)
         learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
         voiceprintFilterEnabled = PersonalVoiceProfileStore.shared.voiceprintFilterEnabled
         voiceprintSamplesCount = PersonalVoiceProfileStore.shared.voiceprintSamplesCount
         historyRecords = historyStore.records
+        clipboardRecords = clipboardStore.records
     }
 
     public func selectAccentProfile(_ accent: AccentProfile) {
@@ -243,6 +278,72 @@ public final class SettingsViewModel: ObservableObject {
     public func setSendVoiceProfileToLLM(_ enabled: Bool) {
         sendVoiceProfileToLLM = enabled
         settings.sendVoiceProfileToLLM = enabled
+    }
+
+    public func setSmartAppProfiles(_ enabled: Bool) {
+        smartAppProfilesEnabled = enabled
+        settings.smartAppProfilesEnabled = enabled
+    }
+
+    public func setVoiceIsolation(_ enabled: Bool) {
+        voiceIsolationEnabled = enabled
+        settings.voiceIsolationEnabled = enabled
+    }
+
+    public func setProvisionalPreview(_ enabled: Bool) {
+        provisionalPreviewEnabled = enabled
+        settings.provisionalPreviewEnabled = enabled
+    }
+
+    public func scanLANNodes() {
+        isScanningLAN = true
+        LANASRDiscoveryService.shared.startScanning()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            self?.isScanningLAN = false
+        }
+    }
+
+    public func selectLANNode(_ node: DiscoveredLANNode) {
+        fastCloudPreset = .localWhisper
+        fastCloudBaseURL = node.baseURL
+        if fastCloudAPIKey.isEmpty { fastCloudAPIKey = "lan" }
+        fastCloudModel = "whisper-1"
+        setASRStatus("Selected LAN node \(node.name) (\(node.baseURL))", isSuccess: true)
+    }
+
+    public var filteredClipboardHistory: [ClipboardRecord] {
+        let q = historySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return clipboardRecords }
+        return clipboardRecords.filter { $0.text.localizedCaseInsensitiveContains(q) }
+    }
+
+    public func copyRawHistoryRecord(_ record: DictationRecord) {
+        guard let raw = record.rawText else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(raw, forType: .string)
+        copiedRecordID = record.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if self?.copiedRecordID == record.id { self?.copiedRecordID = nil }
+        }
+    }
+
+    public func copyClipboardRecord(_ record: ClipboardRecord) {
+        clipboardStore.restoreToSystemClipboard(record)
+        copiedClipboardID = record.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if self?.copiedClipboardID == record.id { self?.copiedClipboardID = nil }
+        }
+    }
+
+    public func deleteClipboardRecord(_ id: UUID) {
+        clipboardStore.delete(id: id)
+    }
+
+    public func clearClipboardHistory() {
+        clipboardStore.clearAll()
     }
 
     public var filteredHistory: [DictationRecord] {

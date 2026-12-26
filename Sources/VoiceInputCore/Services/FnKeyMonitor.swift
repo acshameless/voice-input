@@ -8,14 +8,18 @@ public struct FnKeyStateMachine {
     public enum Action: Equatable {
         case none(suppressEvent: Bool)
         case fnDown(suppressEvent: Bool)
+        case fnToggleLocked(suppressEvent: Bool)
         case fnUp(suppressEvent: Bool)
         case fnCancel(suppressEvent: Bool)
     }
 
     public private(set) var hotkey: PushToTalkKey
     public private(set) var isFnDown = false
+    public private(set) var isToggleLocked = false
     public private(set) var fnComboTriggered = false
     private var capsLockActiveAtFnDown = false
+    private var lastTapUpTime: TimeInterval = 0
+    private static let doubleTapWindow: TimeInterval = 0.36
 
     public init(hotkey: PushToTalkKey = .defaultKey) {
         self.hotkey = hotkey
@@ -23,8 +27,9 @@ public struct FnKeyStateMachine {
 
     public mutating func setHotkey(_ newHotkey: PushToTalkKey) -> Action {
         hotkey = newHotkey
-        if isFnDown {
+        if isFnDown || isToggleLocked {
             isFnDown = false
+            isToggleLocked = false
             fnComboTriggered = false
             return .fnCancel(suppressEvent: false)
         }
@@ -32,10 +37,17 @@ public struct FnKeyStateMachine {
     }
 
     public mutating func handleTapDisabled() -> Action {
-        guard isFnDown else { return .none(suppressEvent: false) }
+        guard isFnDown || isToggleLocked else { return .none(suppressEvent: false) }
         isFnDown = false
+        isToggleLocked = false
         fnComboTriggered = false
         return .fnCancel(suppressEvent: false)
+    }
+
+    public mutating func unlockToggleIfNeeded() {
+        isToggleLocked = false
+        isFnDown = false
+        fnComboTriggered = false
     }
 
     /// Handles a keyDown event. Synthetic events (e.g., our own Cmd+V or third-party injected events)
@@ -53,7 +65,8 @@ public struct FnKeyStateMachine {
         keyCode: Int64,
         fnFlagPresent: Bool,
         hasOtherModifiers: Bool,
-        capsLockActive: Bool = false
+        capsLockActive: Bool = false,
+        timestamp: TimeInterval? = nil
     ) -> Action {
         let isTargetKey = (keyCode == hotkey.keyCode)
         let isCapsLockKey = (keyCode == Int64(kVK_CapsLock))
@@ -61,10 +74,24 @@ public struct FnKeyStateMachine {
 
         if isTargetKey {
             if fnFlagPresent && !hasOtherModifiers {
+                if isToggleLocked {
+                    // Second press while hands-free locked -> finish and stop dictation
+                    isToggleLocked = false
+                    isFnDown = false
+                    fnComboTriggered = false
+                    lastTapUpTime = 0
+                    return .fnUp(suppressEvent: suppress)
+                }
                 if !isFnDown {
                     isFnDown = true
                     fnComboTriggered = false
                     capsLockActiveAtFnDown = capsLockActive
+                    if let now = timestamp, lastTapUpTime > 0, (now - lastTapUpTime) <= Self.doubleTapWindow {
+                        // Quick double-tap enters Hands-Free Toggle Lock mode!
+                        isToggleLocked = true
+                        lastTapUpTime = 0
+                        return .fnToggleLocked(suppressEvent: suppress)
+                    }
                     return .fnDown(suppressEvent: suppress)
                 }
                 return .none(suppressEvent: suppress)
@@ -72,10 +99,18 @@ public struct FnKeyStateMachine {
                 let wasCombo = fnComboTriggered
                 isFnDown = false
                 fnComboTriggered = false
+                if isToggleLocked {
+                    // Release after entering toggle-lock stays recording hands-free
+                    return .none(suppressEvent: suppress)
+                }
+                if !wasCombo, let now = timestamp {
+                    lastTapUpTime = now
+                }
                 return wasCombo ? .none(suppressEvent: suppress) : .fnUp(suppressEvent: suppress)
             } else if isFnDown {
                 if hasOtherModifiers && !fnComboTriggered {
                     fnComboTriggered = true
+                    isToggleLocked = false
                     return .fnCancel(suppressEvent: suppress)
                 }
                 return .none(suppressEvent: suppress)
@@ -104,6 +139,7 @@ public struct FnKeyStateMachine {
 
 public final class FnKeyMonitor {
     public var onFnDown: (() -> Void)?
+    public var onFnToggleLocked: (() -> Void)?
     public var onFnUp: (() -> Void)?
     public var onFnCancel: (() -> Void)?
     public var onEscapePressed: (() -> Void)?
@@ -247,6 +283,7 @@ public final class FnKeyMonitor {
             let isSynthetic = (userData == VoiceInputEventMarker.syntheticEventTag) || (sourcePID != 0)
             let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
             if !isSynthetic && keyCode == Int64(kVK_Escape) {
+                stateMachine.unlockToggleIfNeeded()
                 DispatchQueue.main.async { [weak self] in
                     self?.onEscapePressed?()
                 }
@@ -263,7 +300,8 @@ public final class FnKeyMonitor {
                 keyCode: keyCode,
                 fnFlagPresent: targetFlagPresent,
                 hasOtherModifiers: hasOtherModifiers,
-                capsLockActive: capsLockActive
+                capsLockActive: capsLockActive,
+                timestamp: CFAbsoluteTimeGetCurrent()
             )
         default:
             return Unmanaged.passUnretained(event)
@@ -275,6 +313,11 @@ public final class FnKeyMonitor {
         case .fnDown(let suppress):
             DispatchQueue.main.async { [weak self] in
                 self?.onFnDown?()
+            }
+            return suppress ? nil : Unmanaged.passUnretained(event)
+        case .fnToggleLocked(let suppress):
+            DispatchQueue.main.async { [weak self] in
+                self?.onFnToggleLocked?()
             }
             return suppress ? nil : Unmanaged.passUnretained(event)
         case .fnUp(let suppress):

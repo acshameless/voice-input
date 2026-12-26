@@ -113,6 +113,10 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
 
         recorder.start(
             sessionID: sessionID,
+            provisionalLanguage: language,
+            onProvisionalText: { [weak self] text in
+                self?.onPartialResult?(sessionID, text)
+            },
             onAudioLevel: { [weak self] level in
                 self?.onAudioLevel?(sessionID, level)
             },
