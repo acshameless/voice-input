@@ -18,7 +18,7 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
     private var activeTasks: [String: URLSessionDownloadTask] = [:]
     private var progressHandlers: [String: (Double, Double, Double) -> Void] = [:]
     private var completionHandlers: [String: (Result<URL, Error>) -> Void] = [:]
-    private var mirrorFallbackAttempted: Set<String> = []
+    private var remainingFallbacks: [String: [ModelDownloadSource]] = [:]
     private lazy var downloadSession: URLSession = {
         let config = URLSessionConfiguration.default
         config.timeoutIntervalForRequest = 30
@@ -76,14 +76,14 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
 
     public func download(
         model: LocalWhisperModel,
-        preferMirror: Bool = true,
+        source: ModelDownloadSource = .defaultSource,
         onProgress: @escaping @Sendable (Double, Double, Double) -> Void,
         onCompletion: @escaping @Sendable (Result<URL, Error>) -> Void
     ) {
         cancelDownload(modelID: model.id)
         try? FileManager.default.createDirectory(at: modelsDirectory, withIntermediateDirectories: true)
 
-        let url = preferMirror ? model.mirrorURL : model.huggingFaceURL
+        let url = model.downloadURL(for: source)
         let task = downloadSession.downloadTask(with: url)
         task.taskDescription = model.id
 
@@ -91,11 +91,7 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
         activeTasks[model.id] = task
         progressHandlers[model.id] = onProgress
         completionHandlers[model.id] = onCompletion
-        if !preferMirror {
-            mirrorFallbackAttempted.insert(model.id)
-        } else {
-            mirrorFallbackAttempted.remove(model.id)
-        }
+        remainingFallbacks[model.id] = source.fallbackSources
         lock.unlock()
 
         task.resume()
@@ -106,7 +102,7 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
         let task = activeTasks.removeValue(forKey: modelID)
         progressHandlers.removeValue(forKey: modelID)
         completionHandlers.removeValue(forKey: modelID)
-        mirrorFallbackAttempted.remove(modelID)
+        remainingFallbacks.removeValue(forKey: modelID)
         lock.unlock()
         task?.cancel()
     }
@@ -266,7 +262,7 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
             activeTasks.removeValue(forKey: modelID)
             progressHandlers.removeValue(forKey: modelID)
             let completion = completionHandlers.removeValue(forKey: modelID)
-            mirrorFallbackAttempted.remove(modelID)
+            remainingFallbacks.removeValue(forKey: modelID)
             lock.unlock()
 
             if let completion = completion {
@@ -291,14 +287,14 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
     private func handleDownloadFailure(modelID: String, error: Error) {
         let model = LocalWhisperModel.find(id: modelID)
 
-        // Automatically fallback between hf-mirror.com and huggingface.co once
+        // Automatically try remaining fallback sources (e.g. ModelScope -> HF-Mirror -> Hugging Face)
         lock.lock()
-        let alreadyTriedFallback = mirrorFallbackAttempted.contains(modelID)
-        let progress = progressHandlers[modelID]
+        var fallbacks = remainingFallbacks[modelID] ?? []
         let completion = completionHandlers[modelID]
-        if !alreadyTriedFallback && completion != nil {
-            mirrorFallbackAttempted.insert(modelID)
-            let fallbackTask = downloadSession.downloadTask(with: model.huggingFaceURL)
+        if !fallbacks.isEmpty && completion != nil {
+            let nextSource = fallbacks.removeFirst()
+            remainingFallbacks[modelID] = fallbacks
+            let fallbackTask = downloadSession.downloadTask(with: model.downloadURL(for: nextSource))
             fallbackTask.taskDescription = modelID
             activeTasks[modelID] = fallbackTask
             lock.unlock()
@@ -309,10 +305,9 @@ public final class LocalASRModelManager: NSObject, URLSessionDownloadDelegate, @
         activeTasks.removeValue(forKey: modelID)
         progressHandlers.removeValue(forKey: modelID)
         completionHandlers.removeValue(forKey: modelID)
-        mirrorFallbackAttempted.remove(modelID)
+        remainingFallbacks.removeValue(forKey: modelID)
         lock.unlock()
 
-        _ = progress
         if let completion = completion {
             DispatchQueue.main.async {
                 completion(.failure(error))

@@ -12,6 +12,10 @@ public struct LLMConfiguration: Equatable, Sendable {
     }
 }
 
+public extension Notification.Name {
+    static let voiceInputSettingsDidChange = Notification.Name("VoiceInput.settingsDidChange")
+}
+
 public final class AppSettings {
     public static let shared = AppSettings()
 
@@ -20,6 +24,7 @@ public final class AppSettings {
         public static let pushToTalkKey = "VoiceInput.pushToTalkKey"
         public static let asrEngine = "VoiceInput.asrEngine"
         public static let localWhisperModelID = "VoiceInput.localWhisperModelID"
+        public static let modelDownloadSource = "VoiceInput.modelDownloadSource"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -59,6 +64,7 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.language)
+            notifySettingsChanged()
         }
     }
 
@@ -72,6 +78,7 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.pushToTalkKey)
+            notifySettingsChanged()
         }
     }
 
@@ -85,6 +92,7 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.asrEngine)
+            notifySettingsChanged()
         }
     }
 
@@ -97,6 +105,21 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue, forKey: Keys.localWhisperModelID)
+            notifySettingsChanged()
+        }
+    }
+
+    public var modelDownloadSource: ModelDownloadSource {
+        get {
+            guard let raw = defaults.string(forKey: Keys.modelDownloadSource),
+                  let source = ModelDownloadSource(rawValue: raw) else {
+                return .defaultSource
+            }
+            return source
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Keys.modelDownloadSource)
+            notifySettingsChanged()
         }
     }
 
@@ -185,11 +208,15 @@ public final class AppSettings {
         self.asrBaseURL = trimmedURL
         self.asrModel = model
         self.asrEngine = engine
+        notifySettingsChanged()
     }
 
     public var llmEnabled: Bool {
         get { defaults.bool(forKey: Keys.llmEnabled) }
-        set { defaults.set(newValue, forKey: Keys.llmEnabled) }
+        set {
+            defaults.set(newValue, forKey: Keys.llmEnabled)
+            notifySettingsChanged()
+        }
     }
 
     public var llmBaseURL: String {
@@ -282,6 +309,11 @@ public final class AppSettings {
         try setLLMAPIKey(apiKey)
         self.llmBaseURL = trimmedURL
         self.llmModel = model
+        notifySettingsChanged()
+    }
+
+    private func notifySettingsChanged() {
+        NotificationCenter.default.post(name: .voiceInputSettingsDidChange, object: self)
     }
 
     private func migrateLegacyAPIKeyIfNeeded() {

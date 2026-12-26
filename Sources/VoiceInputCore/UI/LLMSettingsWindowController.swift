@@ -96,7 +96,8 @@ private final class LocalModelRowUI {
     }
 }
 
-/// Native 2-pane macOS Settings window (Speech Engine | LLM Refinement) following Apple HIG.
+/// Unified native 2-pane macOS Settings window (Speech Engine | LLM Refinement) following Apple HIG.
+/// Both panes share a single visual grammar, live settings synchronization, and consistent footer actions.
 @MainActor
 public final class LLMSettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate, NSComboBoxDelegate {
     public enum Pane: Int {
@@ -109,21 +110,39 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private let settings: AppSettings
     private let refiner: LLMRefining
     private let modelManager: LocalASRModelManager
+    private let whisperTester = WhisperTranscriptionService()
+    private var settingsObserver: NSObjectProtocol?
 
-    // Pane switcher
+    // Unified top pane switcher & containers
     private let paneControl = NSSegmentedControl(labels: ["Speech Engine", "LLM Refinement"], trackingMode: .selectOne, target: nil, action: nil)
     private let speechContainer = NSView()
     private let llmContainer = NSView()
+    private var activePane: Pane = .speech
 
-    // Speech Engine pane controls
+    // Unified footer controls (shared across both panes so button position & feedback never jump)
+    private let footerSpinner = NSProgressIndicator()
+    private let footerStatusLabel = NSTextField(wrappingLabelWithString: "")
+    private let secondaryFooterButton = NSButton()
+    private let primaryFooterButton = NSButton()
+
+    // Speech Engine pane: General card
+    private let generalSpeechCard = NSBox()
     private let asrEnginePopup = NSPopUpButton()
+    private let languagePopup = NSPopUpButton()
+
+    // Speech Engine pane: Apple Speech info card
     private let appleInfoCard = NSBox()
+    private let switchToLocalButton = NSButton()
+
+    // Speech Engine pane: Local Offline Whisper card
     private let localModelsCard = NSBox()
     private let runtimeStatusLabel = NSTextField(labelWithString: "")
     private let installRuntimeButton = NSButton()
     private let runtimeSpinner = NSProgressIndicator()
+    private let downloadSourcePopup = NSPopUpButton()
     private var localModelRows: [LocalModelRowUI] = []
 
+    // Speech Engine pane: Cloud Multilingual ASR card
     private let asrFormCard = NSBox()
     private let asrPresetPopup = NSPopUpButton()
     private let asrBaseURLField = NSTextField()
@@ -132,8 +151,6 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private let asrRevealKeyButton = NSButton()
     private let asrClearKeyButton = NSButton()
     private let asrModelComboBox = NSComboBox()
-    private let asrStatusLabel = NSTextField(wrappingLabelWithString: "")
-    private let asrSaveButton = NSButton()
     private var isASRKeyVisible = false
 
     // LLM Refinement pane controls
@@ -145,12 +162,8 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private let revealKeyButton = NSButton()
     private let clearKeyButton = NSButton()
     private let modelComboBox = NSComboBox()
-    private let progressSpinner = NSProgressIndicator()
-    private let statusLabel = NSTextField(wrappingLabelWithString: "")
-    private let testButton = NSButton()
-    private let saveButton = NSButton()
-
     private var isAPIKeyVisible = false
+
     private var activeTestTask: Task<Void, Never>?
     private var testGeneration: UInt64 = 0
 
@@ -164,7 +177,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         self.modelManager = modelManager
 
         let window = EditableSettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 576, height: 484),
+            contentRect: NSRect(x: 0, y: 0, width: 584, height: 536),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -178,6 +191,22 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         window.delegate = self
         setupUI()
         loadCurrentValues()
+
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputSettingsDidChange,
+            object: settings,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.syncEnabledState()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -187,8 +216,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     public func showWindowAndFocus(pane: Pane = .llm) {
         cancelInFlightTest()
         loadCurrentValues()
-        statusLabel.stringValue = ""
-        asrStatusLabel.stringValue = ""
+        setFooterStatus("", color: .secondaryLabelColor)
         selectPane(pane)
         window?.center()
 
@@ -211,8 +239,11 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     public func syncEnabledState() {
         enableSwitch.state = settings.llmEnabled ? .on : .off
         selectASREngineInPopup(settings.asrEngine)
+        selectLanguageInPopup(settings.language)
+        selectDownloadSourceInPopup(settings.modelDownloadSource)
         updateASRPaneVisibility()
         refreshLocalModelRows()
+        updateFooterButtons()
     }
 
     public func windowWillClose(_ notification: Notification) {
@@ -222,7 +253,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     public func controlTextDidChange(_ obj: Notification) {
         if activeTestTask != nil {
             cancelInFlightTest()
-            statusLabel.stringValue = ""
+            setFooterStatus("", color: .secondaryLabelColor)
         }
         guard let field = obj.object as? NSTextField else { return }
         if field === secureAPIKeyField {
@@ -249,7 +280,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     public func comboBoxSelectionDidChange(_ notification: Notification) {
         if activeTestTask != nil {
             cancelInFlightTest()
-            statusLabel.stringValue = ""
+            setFooterStatus("", color: .secondaryLabelColor)
         }
     }
 
@@ -283,6 +314,39 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         }
     }
 
+    private func selectedLanguage() -> RecognitionLanguage {
+        let idx = languagePopup.indexOfSelectedItem
+        if idx >= 0 && idx < RecognitionLanguage.allCases.count {
+            return RecognitionLanguage.allCases[idx]
+        }
+        return .auto
+    }
+
+    private func selectLanguageInPopup(_ language: RecognitionLanguage) {
+        if let idx = RecognitionLanguage.allCases.firstIndex(of: language) {
+            languagePopup.selectItem(at: idx)
+        }
+    }
+
+    private func selectedDownloadSource() -> ModelDownloadSource {
+        let idx = downloadSourcePopup.indexOfSelectedItem
+        if idx >= 0 && idx < ModelDownloadSource.allCases.count {
+            return ModelDownloadSource.allCases[idx]
+        }
+        return .defaultSource
+    }
+
+    private func selectDownloadSourceInPopup(_ source: ModelDownloadSource) {
+        if let idx = ModelDownloadSource.allCases.firstIndex(of: source) {
+            downloadSourcePopup.selectItem(at: idx)
+        }
+    }
+
+    private func setFooterStatus(_ text: String, color: NSColor) {
+        footerStatusLabel.textColor = color
+        footerStatusLabel.stringValue = text
+    }
+
     // MARK: - UI Construction
 
     private func setupUI() {
@@ -293,8 +357,35 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         paneControl.action = #selector(handlePaneChanged)
 
         let topDivider = makeRowSeparator()
+        let bottomDivider = makeRowSeparator()
 
-        [paneControl, topDivider, speechContainer, llmContainer].forEach {
+        footerSpinner.style = .spinning
+        footerSpinner.controlSize = .small
+        footerSpinner.isDisplayedWhenStopped = false
+
+        footerStatusLabel.font = NSFont.systemFont(ofSize: 12)
+        footerStatusLabel.textColor = .secondaryLabelColor
+        footerStatusLabel.maximumNumberOfLines = 2
+        footerStatusLabel.lineBreakMode = .byWordWrapping
+        footerStatusLabel.isSelectable = true
+
+        secondaryFooterButton.title = "Test Connection"
+        secondaryFooterButton.bezelStyle = .rounded
+        secondaryFooterButton.target = self
+        secondaryFooterButton.action = #selector(handleSecondaryFooterAction)
+
+        primaryFooterButton.title = "Save"
+        primaryFooterButton.bezelStyle = .rounded
+        primaryFooterButton.keyEquivalent = "\r"
+        primaryFooterButton.target = self
+        primaryFooterButton.action = #selector(handlePrimaryFooterAction)
+
+        [
+            paneControl, topDivider,
+            speechContainer, llmContainer,
+            bottomDivider, footerSpinner, footerStatusLabel,
+            secondaryFooterButton, primaryFooterButton
+        ].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             contentView.addSubview($0)
         }
@@ -311,51 +402,99 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             speechContainer.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
             speechContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             speechContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            speechContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            speechContainer.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
 
             llmContainer.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
             llmContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             llmContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            llmContainer.bottomAnchor.constraint(equalTo: contentView.bottomAnchor)
+            llmContainer.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
+
+            bottomDivider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            bottomDivider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            bottomDivider.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -56),
+            bottomDivider.heightAnchor.constraint(equalToConstant: 1),
+
+            primaryFooterButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -20),
+            primaryFooterButton.centerYAnchor.constraint(equalTo: bottomDivider.bottomAnchor, constant: 28),
+            primaryFooterButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
+
+            secondaryFooterButton.trailingAnchor.constraint(equalTo: primaryFooterButton.leadingAnchor, constant: -10),
+            secondaryFooterButton.centerYAnchor.constraint(equalTo: primaryFooterButton.centerYAnchor),
+
+            footerSpinner.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            footerSpinner.centerYAnchor.constraint(equalTo: primaryFooterButton.centerYAnchor),
+
+            footerStatusLabel.leadingAnchor.constraint(equalTo: footerSpinner.trailingAnchor, constant: 8),
+            footerStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: secondaryFooterButton.leadingAnchor, constant: -12),
+            footerStatusLabel.centerYAnchor.constraint(equalTo: primaryFooterButton.centerYAnchor)
         ])
 
         setupSpeechPane()
         setupLLMPane()
-        selectPane(.llm)
+        selectPane(.speech)
     }
 
     private func setupSpeechPane() {
-        let headerTitle = NSTextField(labelWithString: "Speech Recognition Engine")
+        let headerTitle = NSTextField(labelWithString: "Speech Recognition")
         headerTitle.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
-        let headerSubtitle = NSTextField(wrappingLabelWithString: "Choose Apple Speech for instant single-language dictation, Local Offline Whisper for on-device multilingual accuracy, or Cloud Multilingual ASR.")
+        let headerSubtitle = NSTextField(wrappingLabelWithString: "Select your recognition engine and language mode. Auto-Detect recognizes mixed Chinese, English, Japanese, and Korean seamlessly.")
         headerSubtitle.font = NSFont.systemFont(ofSize: 12)
         headerSubtitle.textColor = .secondaryLabelColor
+
+        // General Speech Card (Engine + Language)
+        configureGroupedCard(generalSpeechCard)
+        guard let generalContent = generalSpeechCard.contentView else { return }
 
         let engineLabel = makeRowLabel("Engine")
         asrEnginePopup.addItems(withTitles: ASREngine.allCases.map(\.displayName))
         asrEnginePopup.target = self
         asrEnginePopup.action = #selector(handleASREngineChanged)
 
+        let sepGeneral = makeRowSeparator()
+
+        let languageLabel = makeRowLabel("Language")
+        languagePopup.addItems(withTitles: RecognitionLanguage.allCases.map(\.displayName))
+        languagePopup.target = self
+        languagePopup.action = #selector(handleLanguageChanged)
+
+        [engineLabel, asrEnginePopup, sepGeneral, languageLabel, languagePopup].forEach {
+            $0.translatesAutoresizingMaskIntoConstraints = false
+            generalContent.addSubview($0)
+        }
+
+        NSLayoutConstraint.activate([
+            engineLabel.topAnchor.constraint(equalTo: generalContent.topAnchor, constant: 12),
+            engineLabel.leadingAnchor.constraint(equalTo: generalContent.leadingAnchor, constant: 14),
+            engineLabel.widthAnchor.constraint(equalToConstant: 96),
+
+            asrEnginePopup.centerYAnchor.constraint(equalTo: engineLabel.centerYAnchor),
+            asrEnginePopup.leadingAnchor.constraint(equalTo: engineLabel.trailingAnchor, constant: 12),
+            asrEnginePopup.trailingAnchor.constraint(equalTo: generalContent.trailingAnchor, constant: -14),
+
+            sepGeneral.topAnchor.constraint(equalTo: engineLabel.bottomAnchor, constant: 11),
+            sepGeneral.leadingAnchor.constraint(equalTo: engineLabel.leadingAnchor),
+            sepGeneral.trailingAnchor.constraint(equalTo: asrEnginePopup.trailingAnchor),
+            sepGeneral.heightAnchor.constraint(equalToConstant: 1),
+
+            languageLabel.topAnchor.constraint(equalTo: sepGeneral.bottomAnchor, constant: 11),
+            languageLabel.leadingAnchor.constraint(equalTo: engineLabel.leadingAnchor),
+            languageLabel.widthAnchor.constraint(equalTo: engineLabel.widthAnchor),
+            languageLabel.bottomAnchor.constraint(equalTo: generalContent.bottomAnchor, constant: -12),
+
+            languagePopup.centerYAnchor.constraint(equalTo: languageLabel.centerYAnchor),
+            languagePopup.leadingAnchor.constraint(equalTo: asrEnginePopup.leadingAnchor),
+            languagePopup.trailingAnchor.constraint(equalTo: asrEnginePopup.trailingAnchor)
+        ])
+
         setupAppleInfoCard()
         setupLocalModelsCard()
         setupCloudASRCard()
 
-        asrStatusLabel.font = NSFont.systemFont(ofSize: 12)
-        asrStatusLabel.textColor = .secondaryLabelColor
-        asrStatusLabel.maximumNumberOfLines = 2
-        asrStatusLabel.isSelectable = true
-
-        asrSaveButton.title = "Save"
-        asrSaveButton.bezelStyle = .rounded
-        asrSaveButton.target = self
-        asrSaveButton.action = #selector(handleSaveASR)
-
         let rootViews: [NSView] = [
             headerTitle, headerSubtitle,
-            engineLabel, asrEnginePopup,
-            appleInfoCard, localModelsCard, asrFormCard,
-            asrStatusLabel, asrSaveButton
+            generalSpeechCard,
+            appleInfoCard, localModelsCard, asrFormCard
         ]
         rootViews.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -371,33 +510,21 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             headerSubtitle.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
             headerSubtitle.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
 
-            engineLabel.topAnchor.constraint(equalTo: headerSubtitle.bottomAnchor, constant: 16),
-            engineLabel.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
-            engineLabel.widthAnchor.constraint(equalToConstant: 72),
+            generalSpeechCard.topAnchor.constraint(equalTo: headerSubtitle.bottomAnchor, constant: 14),
+            generalSpeechCard.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
+            generalSpeechCard.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
 
-            asrEnginePopup.centerYAnchor.constraint(equalTo: engineLabel.centerYAnchor),
-            asrEnginePopup.leadingAnchor.constraint(equalTo: engineLabel.trailingAnchor, constant: 10),
-            asrEnginePopup.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
-
-            appleInfoCard.topAnchor.constraint(equalTo: engineLabel.bottomAnchor, constant: 14),
+            appleInfoCard.topAnchor.constraint(equalTo: generalSpeechCard.bottomAnchor, constant: 12),
             appleInfoCard.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
             appleInfoCard.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
 
-            localModelsCard.topAnchor.constraint(equalTo: engineLabel.bottomAnchor, constant: 14),
+            localModelsCard.topAnchor.constraint(equalTo: generalSpeechCard.bottomAnchor, constant: 12),
             localModelsCard.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
             localModelsCard.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
 
-            asrFormCard.topAnchor.constraint(equalTo: engineLabel.bottomAnchor, constant: 14),
+            asrFormCard.topAnchor.constraint(equalTo: generalSpeechCard.bottomAnchor, constant: 12),
             asrFormCard.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
-            asrFormCard.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor),
-
-            asrStatusLabel.bottomAnchor.constraint(equalTo: speechContainer.bottomAnchor, constant: -18),
-            asrStatusLabel.leadingAnchor.constraint(equalTo: headerTitle.leadingAnchor),
-            asrStatusLabel.trailingAnchor.constraint(equalTo: asrSaveButton.leadingAnchor, constant: -12),
-
-            asrSaveButton.bottomAnchor.constraint(equalTo: speechContainer.bottomAnchor, constant: -16),
-            asrSaveButton.trailingAnchor.constraint(equalTo: speechContainer.trailingAnchor, constant: -20),
-            asrSaveButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80)
+            asrFormCard.trailingAnchor.constraint(equalTo: headerTitle.trailingAnchor)
         ])
     }
 
@@ -408,11 +535,17 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         let title = NSTextField(labelWithString: "Apple Speech (Built-in)")
         title.font = NSFont.systemFont(ofSize: 13, weight: .semibold)
 
-        let body = NSTextField(wrappingLabelWithString: "Streams live text as you speak with zero setup. Best when dictating in one selected language at a time.\n\nFor mixed Chinese + English + Japanese + Korean in the same sentence, switch Engine above to Local Offline Whisper (free, on-device) or Cloud Multilingual ASR.")
+        let body = NSTextField(wrappingLabelWithString: "Streams live text as you speak with zero model downloads. Because Apple Speech decodes one locale at a time, Auto-Detect maps to your system language.\n\nFor true mixed Chinese + English + Japanese + Korean auto-detection, switch to Local Offline Whisper (free, on-device) or Cloud Multilingual ASR.")
         body.font = NSFont.systemFont(ofSize: 12)
         body.textColor = .secondaryLabelColor
 
-        [title, body].forEach {
+        switchToLocalButton.title = "Use Local Offline Whisper…"
+        switchToLocalButton.bezelStyle = .rounded
+        switchToLocalButton.controlSize = .regular
+        switchToLocalButton.target = self
+        switchToLocalButton.action = #selector(handleQuickSwitchToLocalWhisper)
+
+        [title, body, switchToLocalButton].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview($0)
         }
@@ -425,7 +558,10 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             body.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 8),
             body.leadingAnchor.constraint(equalTo: title.leadingAnchor),
             body.trailingAnchor.constraint(equalTo: title.trailingAnchor),
-            body.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
+
+            switchToLocalButton.topAnchor.constraint(equalTo: body.bottomAnchor, constant: 14),
+            switchToLocalButton.leadingAnchor.constraint(equalTo: title.leadingAnchor),
+            switchToLocalButton.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -16)
         ])
     }
 
@@ -444,15 +580,22 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         installRuntimeButton.target = self
         installRuntimeButton.action = #selector(handleInstallLocalRuntime)
 
-        let topSep = makeRowSeparator()
+        let sepRuntime = makeRowSeparator()
 
-        [runtimeStatusLabel, runtimeSpinner, installRuntimeButton, topSep].forEach {
+        let sourceLabel = makeRowLabel("Download From")
+        downloadSourcePopup.addItems(withTitles: ModelDownloadSource.allCases.map(\.displayName))
+        downloadSourcePopup.target = self
+        downloadSourcePopup.action = #selector(handleDownloadSourceChanged)
+
+        let sepSource = makeRowSeparator()
+
+        [runtimeStatusLabel, runtimeSpinner, installRuntimeButton, sepRuntime, sourceLabel, downloadSourcePopup, sepSource].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview($0)
         }
 
         NSLayoutConstraint.activate([
-            runtimeStatusLabel.topAnchor.constraint(equalTo: content.topAnchor, constant: 12),
+            runtimeStatusLabel.topAnchor.constraint(equalTo: content.topAnchor, constant: 11),
             runtimeStatusLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
             runtimeStatusLabel.trailingAnchor.constraint(lessThanOrEqualTo: runtimeSpinner.leadingAnchor, constant: -8),
 
@@ -462,13 +605,26 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             runtimeSpinner.centerYAnchor.constraint(equalTo: runtimeStatusLabel.centerYAnchor),
             runtimeSpinner.trailingAnchor.constraint(equalTo: installRuntimeButton.leadingAnchor, constant: -8),
 
-            topSep.topAnchor.constraint(equalTo: runtimeStatusLabel.bottomAnchor, constant: 11),
-            topSep.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            topSep.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            topSep.heightAnchor.constraint(equalToConstant: 1)
+            sepRuntime.topAnchor.constraint(equalTo: runtimeStatusLabel.bottomAnchor, constant: 10),
+            sepRuntime.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
+            sepRuntime.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
+            sepRuntime.heightAnchor.constraint(equalToConstant: 1),
+
+            sourceLabel.topAnchor.constraint(equalTo: sepRuntime.bottomAnchor, constant: 10),
+            sourceLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
+            sourceLabel.widthAnchor.constraint(equalToConstant: 104),
+
+            downloadSourcePopup.centerYAnchor.constraint(equalTo: sourceLabel.centerYAnchor),
+            downloadSourcePopup.leadingAnchor.constraint(equalTo: sourceLabel.trailingAnchor, constant: 8),
+            downloadSourcePopup.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
+
+            sepSource.topAnchor.constraint(equalTo: sourceLabel.bottomAnchor, constant: 10),
+            sepSource.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
+            sepSource.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
+            sepSource.heightAnchor.constraint(equalToConstant: 1)
         ])
 
-        var previousAnchor = topSep.bottomAnchor
+        var previousAnchor = sepSource.bottomAnchor
         localModelRows = []
 
         for (index, model) in LocalWhisperModel.catalog.enumerated() {
@@ -509,7 +665,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             content.addSubview(row.container)
 
             NSLayoutConstraint.activate([
-                row.container.topAnchor.constraint(equalTo: previousAnchor, constant: 8),
+                row.container.topAnchor.constraint(equalTo: previousAnchor, constant: 6),
                 row.container.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
                 row.container.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
 
@@ -524,7 +680,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                 row.progressBar.topAnchor.constraint(equalTo: row.subtitleLabel.bottomAnchor, constant: 4),
                 row.progressBar.leadingAnchor.constraint(equalTo: row.container.leadingAnchor),
                 row.progressBar.trailingAnchor.constraint(equalTo: row.primaryButton.leadingAnchor, constant: -12),
-                row.progressBar.bottomAnchor.constraint(equalTo: row.container.bottomAnchor, constant: -4),
+                row.progressBar.bottomAnchor.constraint(equalTo: row.container.bottomAnchor, constant: -3),
 
                 row.deleteButton.centerYAnchor.constraint(equalTo: row.container.centerYAnchor),
                 row.deleteButton.trailingAnchor.constraint(equalTo: row.container.trailingAnchor),
@@ -540,14 +696,14 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                 sep.translatesAutoresizingMaskIntoConstraints = false
                 content.addSubview(sep)
                 NSLayoutConstraint.activate([
-                    sep.topAnchor.constraint(equalTo: row.container.bottomAnchor, constant: 6),
+                    sep.topAnchor.constraint(equalTo: row.container.bottomAnchor, constant: 5),
                     sep.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
                     sep.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
                     sep.heightAnchor.constraint(equalToConstant: 1)
                 ])
                 previousAnchor = sep.bottomAnchor
             } else {
-                row.container.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10).isActive = true
+                row.container.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -8).isActive = true
             }
 
             localModelRows.append(row)
@@ -615,7 +771,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         }
 
         NSLayoutConstraint.activate([
-            presetLabel.topAnchor.constraint(equalTo: cardContent.topAnchor, constant: 14),
+            presetLabel.topAnchor.constraint(equalTo: cardContent.topAnchor, constant: 13),
             presetLabel.leadingAnchor.constraint(equalTo: cardContent.leadingAnchor, constant: 14),
             presetLabel.widthAnchor.constraint(equalToConstant: 96),
 
@@ -623,12 +779,12 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             asrPresetPopup.leadingAnchor.constraint(equalTo: presetLabel.trailingAnchor, constant: 12),
             asrPresetPopup.trailingAnchor.constraint(equalTo: cardContent.trailingAnchor, constant: -14),
 
-            s1.topAnchor.constraint(equalTo: presetLabel.bottomAnchor, constant: 13),
+            s1.topAnchor.constraint(equalTo: presetLabel.bottomAnchor, constant: 12),
             s1.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             s1.trailingAnchor.constraint(equalTo: asrPresetPopup.trailingAnchor),
             s1.heightAnchor.constraint(equalToConstant: 1),
 
-            urlLabel.topAnchor.constraint(equalTo: s1.bottomAnchor, constant: 13),
+            urlLabel.topAnchor.constraint(equalTo: s1.bottomAnchor, constant: 12),
             urlLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             urlLabel.widthAnchor.constraint(equalTo: presetLabel.widthAnchor),
 
@@ -636,12 +792,12 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             asrBaseURLField.leadingAnchor.constraint(equalTo: asrPresetPopup.leadingAnchor),
             asrBaseURLField.trailingAnchor.constraint(equalTo: asrPresetPopup.trailingAnchor),
 
-            s2.topAnchor.constraint(equalTo: urlLabel.bottomAnchor, constant: 13),
+            s2.topAnchor.constraint(equalTo: urlLabel.bottomAnchor, constant: 12),
             s2.leadingAnchor.constraint(equalTo: s1.leadingAnchor),
             s2.trailingAnchor.constraint(equalTo: s1.trailingAnchor),
             s2.heightAnchor.constraint(equalToConstant: 1),
 
-            keyLabel.topAnchor.constraint(equalTo: s2.bottomAnchor, constant: 13),
+            keyLabel.topAnchor.constraint(equalTo: s2.bottomAnchor, constant: 12),
             keyLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             keyLabel.widthAnchor.constraint(equalTo: presetLabel.widthAnchor),
 
@@ -661,15 +817,15 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             asrVisibleKeyField.leadingAnchor.constraint(equalTo: asrSecureKeyField.leadingAnchor),
             asrVisibleKeyField.trailingAnchor.constraint(equalTo: asrSecureKeyField.trailingAnchor),
 
-            s3.topAnchor.constraint(equalTo: keyLabel.bottomAnchor, constant: 13),
+            s3.topAnchor.constraint(equalTo: keyLabel.bottomAnchor, constant: 12),
             s3.leadingAnchor.constraint(equalTo: s1.leadingAnchor),
             s3.trailingAnchor.constraint(equalTo: s1.trailingAnchor),
             s3.heightAnchor.constraint(equalToConstant: 1),
 
-            modelLabel.topAnchor.constraint(equalTo: s3.bottomAnchor, constant: 13),
+            modelLabel.topAnchor.constraint(equalTo: s3.bottomAnchor, constant: 12),
             modelLabel.leadingAnchor.constraint(equalTo: presetLabel.leadingAnchor),
             modelLabel.widthAnchor.constraint(equalTo: presetLabel.widthAnchor),
-            modelLabel.bottomAnchor.constraint(equalTo: cardContent.bottomAnchor, constant: -14),
+            modelLabel.bottomAnchor.constraint(equalTo: cardContent.bottomAnchor, constant: -13),
 
             asrModelComboBox.centerYAnchor.constraint(equalTo: modelLabel.centerYAnchor),
             asrModelComboBox.leadingAnchor.constraint(equalTo: asrPresetPopup.leadingAnchor),
@@ -685,7 +841,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         let headerTitle = NSTextField(labelWithString: "LLM Refinement")
         headerTitle.font = NSFont.systemFont(ofSize: 15, weight: .semibold)
 
-        let headerSubtitle = NSTextField(labelWithString: "Fix speech recognition typos using any OpenAI-compatible API.")
+        let headerSubtitle = NSTextField(labelWithString: "Conservatively fix homophone & technical-term typos after transcription.")
         headerSubtitle.font = NSFont.systemFont(ofSize: 12)
         headerSubtitle.textColor = .secondaryLabelColor
 
@@ -756,31 +912,9 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             cardContent.addSubview($0)
         }
 
-        progressSpinner.style = .spinning
-        progressSpinner.controlSize = .small
-        progressSpinner.isDisplayedWhenStopped = false
-
-        statusLabel.font = NSFont.systemFont(ofSize: 12)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.maximumNumberOfLines = 2
-        statusLabel.lineBreakMode = .byWordWrapping
-        statusLabel.isSelectable = true
-
-        testButton.title = "Test Connection"
-        testButton.bezelStyle = .rounded
-        testButton.target = self
-        testButton.action = #selector(handleTest)
-
-        saveButton.title = "Save"
-        saveButton.bezelStyle = .rounded
-        saveButton.keyEquivalent = "\r"
-        saveButton.target = self
-        saveButton.action = #selector(handleSave)
-
         let rootViews: [NSView] = [
             iconView, headerTitle, headerSubtitle, enableSwitch,
-            formCard,
-            progressSpinner, statusLabel, testButton, saveButton
+            formCard
         ]
         rootViews.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -866,21 +1000,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
             modelComboBox.centerYAnchor.constraint(equalTo: modelLabel.centerYAnchor),
             modelComboBox.leadingAnchor.constraint(equalTo: presetPopup.leadingAnchor),
-            modelComboBox.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor),
-
-            progressSpinner.topAnchor.constraint(equalTo: formCard.bottomAnchor, constant: 14),
-            progressSpinner.leadingAnchor.constraint(equalTo: formCard.leadingAnchor),
-
-            statusLabel.centerYAnchor.constraint(equalTo: progressSpinner.centerYAnchor),
-            statusLabel.leadingAnchor.constraint(equalTo: progressSpinner.trailingAnchor, constant: 8),
-            statusLabel.trailingAnchor.constraint(equalTo: formCard.trailingAnchor),
-
-            saveButton.bottomAnchor.constraint(equalTo: llmContainer.bottomAnchor, constant: -16),
-            saveButton.trailingAnchor.constraint(equalTo: llmContainer.trailingAnchor, constant: -20),
-            saveButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 80),
-
-            testButton.centerYAnchor.constraint(equalTo: saveButton.centerYAnchor),
-            testButton.trailingAnchor.constraint(equalTo: saveButton.leadingAnchor, constant: -10)
+            modelComboBox.trailingAnchor.constraint(equalTo: presetPopup.trailingAnchor)
         ])
     }
 
@@ -908,14 +1028,37 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     }
 
     private func selectPane(_ pane: Pane) {
+        activePane = pane
         paneControl.selectedSegment = pane.rawValue
         speechContainer.isHidden = (pane != .speech)
         llmContainer.isHidden = (pane != .llm)
+        updateFooterButtons()
+    }
+
+    private func updateFooterButtons() {
+        switch activePane {
+        case .llm:
+            secondaryFooterButton.isHidden = false
+            secondaryFooterButton.title = "Test Connection"
+            primaryFooterButton.title = "Save"
+        case .speech:
+            if selectedASREngine() == .whisperAPI {
+                secondaryFooterButton.isHidden = false
+                secondaryFooterButton.title = "Test Connection"
+                primaryFooterButton.title = "Save"
+            } else {
+                secondaryFooterButton.isHidden = true
+                primaryFooterButton.title = "Done"
+            }
+        }
     }
 
     private func loadCurrentValues() {
         // Speech Engine values
         selectASREngineInPopup(settings.asrEngine)
+        selectLanguageInPopup(settings.language)
+        selectDownloadSourceInPopup(settings.modelDownloadSource)
+
         let asrURL = settings.asrBaseURL
         let asrPreset = ASRProviderPreset.detect(from: asrURL)
         asrPresetPopup.selectItem(at: asrPreset.rawValue)
@@ -935,6 +1078,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         setAPIKeyValue(settings.llmAPIKey)
         populateModels(for: preset, selectedModel: settings.llmModel)
         enableSwitch.state = settings.llmEnabled ? .on : .off
+        updateFooterButtons()
     }
 
     private func updateASRPaneVisibility() {
@@ -942,7 +1086,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         appleInfoCard.isHidden = (engine != .appleSpeech)
         localModelsCard.isHidden = (engine != .localWhisper)
         asrFormCard.isHidden = (engine != .whisperAPI)
-        asrSaveButton.isHidden = (engine != .whisperAPI)
+        updateFooterButtons()
     }
 
     private func refreshLocalModelRows() {
@@ -1001,18 +1145,65 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         testGeneration &+= 1
         activeTestTask?.cancel()
         activeTestTask = nil
-        progressSpinner.stopAnimation(nil)
-        testButton.isEnabled = true
+        footerSpinner.stopAnimation(nil)
+        secondaryFooterButton.isEnabled = true
+    }
+
+    // MARK: - Unified Footer Dispatch
+
+    @objc private func handleSecondaryFooterAction() {
+        switch activePane {
+        case .llm:
+            handleTestLLM()
+        case .speech:
+            if selectedASREngine() == .whisperAPI {
+                handleTestCloudASR()
+            }
+        }
+    }
+
+    @objc private func handlePrimaryFooterAction() {
+        switch activePane {
+        case .llm:
+            handleSaveLLM()
+        case .speech:
+            if selectedASREngine() == .whisperAPI {
+                handleSaveCloudASR()
+            } else {
+                window?.close()
+            }
+        }
     }
 
     // MARK: - Actions (Pane & Speech Engine)
 
     @objc private func handlePaneChanged() {
-        let pane = Pane(rawValue: paneControl.selectedSegment) ?? .llm
+        cancelInFlightTest()
+        setFooterStatus("", color: .secondaryLabelColor)
+        let pane = Pane(rawValue: paneControl.selectedSegment) ?? .speech
         selectPane(pane)
     }
 
+    @objc private func handleLanguageChanged() {
+        let lang = selectedLanguage()
+        settings.language = lang
+        setFooterStatus("Language set to \(lang.displayName).", color: .systemGreen)
+        onSettingsSaved?()
+    }
+
+    @objc private func handleDownloadSourceChanged() {
+        let source = selectedDownloadSource()
+        settings.modelDownloadSource = source
+        setFooterStatus("Download mirror set to \(source.displayName).", color: .secondaryLabelColor)
+    }
+
+    @objc private func handleQuickSwitchToLocalWhisper() {
+        selectASREngineInPopup(.localWhisper)
+        handleASREngineChanged()
+    }
+
     @objc private func handleASREngineChanged() {
+        cancelInFlightTest()
         let engine = selectedASREngine()
         updateASRPaneVisibility()
         refreshLocalModelRows()
@@ -1020,30 +1211,26 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         switch engine {
         case .appleSpeech:
             settings.asrEngine = .appleSpeech
-            asrStatusLabel.textColor = .secondaryLabelColor
-            asrStatusLabel.stringValue = "Switched to Apple Speech (Built-in)."
+            setFooterStatus("Switched to Apple Speech (Built-in).", color: .secondaryLabelColor)
             onSettingsSaved?()
         case .localWhisper:
             if settings.isLocalWhisperReady {
                 settings.asrEngine = .localWhisper
-                asrStatusLabel.textColor = .systemGreen
-                asrStatusLabel.stringValue = "Local Offline Whisper active (\(LocalWhisperModel.find(id: settings.localWhisperModelID).displayName))."
+                let name = LocalWhisperModel.find(id: settings.localWhisperModelID).displayName
+                setFooterStatus("Local Offline Whisper active (\(name)).", color: .systemGreen)
                 refreshLocalModelRows()
                 onSettingsSaved?()
             } else if let installed = modelManager.firstInstalledModel(), LocalASRModelManager.isRuntimeAvailable {
                 settings.localWhisperModelID = installed.id
                 settings.asrEngine = .localWhisper
-                asrStatusLabel.textColor = .systemGreen
-                asrStatusLabel.stringValue = "Local Offline Whisper active (\(installed.displayName))."
+                setFooterStatus("Local Offline Whisper active (\(installed.displayName)).", color: .systemGreen)
                 refreshLocalModelRows()
                 onSettingsSaved?()
             } else {
-                asrStatusLabel.textColor = .secondaryLabelColor
-                asrStatusLabel.stringValue = "Download a Whisper model below to enable offline multilingual dictation."
+                setFooterStatus("Choose a download source and download a Whisper model above.", color: .secondaryLabelColor)
             }
         case .whisperAPI:
-            asrStatusLabel.textColor = .secondaryLabelColor
-            asrStatusLabel.stringValue = "Configure a Whisper or SenseVoice endpoint and click Save."
+            setFooterStatus("Configure a Cloud ASR endpoint, then click Test Connection or Save.", color: .secondaryLabelColor)
             if currentASRKeyValue.isEmpty {
                 window?.makeFirstResponder(activeASRKeyField)
             }
@@ -1053,8 +1240,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     @objc private func handleInstallLocalRuntime() {
         installRuntimeButton.isEnabled = false
         runtimeSpinner.startAnimation(nil)
-        asrStatusLabel.textColor = .secondaryLabelColor
-        asrStatusLabel.stringValue = "Installing whisper-cpp via Homebrew…"
+        setFooterStatus("Installing whisper-cpp via Homebrew…", color: .secondaryLabelColor)
 
         LocalASRModelManager.installRuntimeViaHomebrew { [weak self] result in
             Task { @MainActor [weak self] in
@@ -1062,11 +1248,9 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                 self.runtimeSpinner.stopAnimation(nil)
                 switch result {
                 case .success:
-                    self.asrStatusLabel.textColor = .systemGreen
-                    self.asrStatusLabel.stringValue = "whisper.cpp runtime installed successfully."
+                    self.setFooterStatus("whisper.cpp Metal runtime installed successfully.", color: .systemGreen)
                 case .failure(let error):
-                    self.asrStatusLabel.textColor = .systemRed
-                    self.asrStatusLabel.stringValue = error.localizedDescription
+                    self.setFooterStatus(error.localizedDescription, color: .systemRed)
                 }
                 self.refreshLocalModelRows()
                 self.onSettingsSaved?()
@@ -1082,8 +1266,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
         if modelManager.isDownloading(model.id) {
             modelManager.cancelDownload(modelID: model.id)
-            asrStatusLabel.textColor = .secondaryLabelColor
-            asrStatusLabel.stringValue = "Cancelled download of \(model.displayName)."
+            setFooterStatus("Cancelled download of \(model.displayName).", color: .secondaryLabelColor)
             refreshLocalModelRows()
             return
         }
@@ -1092,27 +1275,25 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             settings.localWhisperModelID = model.id
             if LocalASRModelManager.isRuntimeAvailable {
                 settings.asrEngine = .localWhisper
-                asrStatusLabel.textColor = .systemGreen
-                asrStatusLabel.stringValue = "Activated \(model.displayName) (warming Metal GPU…)."
+                setFooterStatus("Activated \(model.displayName) (warming Metal GPU…).", color: .systemGreen)
             } else {
-                asrStatusLabel.textColor = .systemOrange
-                asrStatusLabel.stringValue = "Selected \(model.displayName). Click Install Runtime above to activate."
+                setFooterStatus("Selected \(model.displayName). Install Runtime above to activate.", color: .systemOrange)
             }
             refreshLocalModelRows()
             onSettingsSaved?()
             return
         }
 
-        // Start download
+        let source = selectedDownloadSource()
+        settings.modelDownloadSource = source
         row.progressBar.doubleValue = 0
         row.progressBar.isHidden = false
-        row.subtitleLabel.stringValue = "Connecting to download \(model.filename)…"
-        asrStatusLabel.textColor = .secondaryLabelColor
-        asrStatusLabel.stringValue = "Downloading \(model.displayName) (\(model.sizeDescription))…"
+        row.subtitleLabel.stringValue = "Connecting to \(source.displayName)…"
+        setFooterStatus("Downloading \(model.displayName) from \(source.displayName)…", color: .secondaryLabelColor)
 
         modelManager.download(
             model: model,
-            preferMirror: true,
+            source: source,
             onProgress: { [weak self] progress, receivedMB, totalMB in
                 Task { @MainActor [weak self] in
                     guard let self = self, index < self.localModelRows.count else { return }
@@ -1131,16 +1312,13 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                         if LocalASRModelManager.isRuntimeAvailable {
                             self.settings.asrEngine = .localWhisper
                             self.selectASREngineInPopup(.localWhisper)
-                            self.asrStatusLabel.textColor = .systemGreen
-                            self.asrStatusLabel.stringValue = "Downloaded & activated \(model.displayName)!"
+                            self.setFooterStatus("Downloaded & activated \(model.displayName)!", color: .systemGreen)
                         } else {
-                            self.asrStatusLabel.textColor = .systemGreen
-                            self.asrStatusLabel.stringValue = "Downloaded \(model.displayName). Install Runtime to activate."
+                            self.setFooterStatus("Downloaded \(model.displayName). Install Runtime to activate.", color: .systemGreen)
                         }
                         self.onSettingsSaved?()
                     case .failure(let error):
-                        self.asrStatusLabel.textColor = .systemRed
-                        self.asrStatusLabel.stringValue = "Download failed: \(error.localizedDescription)"
+                        self.setFooterStatus("Download failed: \(error.localizedDescription)", color: .systemRed)
                     }
                     self.refreshLocalModelRows()
                 }
@@ -1162,17 +1340,16 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                     settings.asrEngine = .appleSpeech
                 }
             }
-            asrStatusLabel.textColor = .secondaryLabelColor
-            asrStatusLabel.stringValue = "Deleted \(model.displayName)."
+            setFooterStatus("Deleted \(model.displayName).", color: .secondaryLabelColor)
             refreshLocalModelRows()
             onSettingsSaved?()
         } catch {
-            asrStatusLabel.textColor = .systemRed
-            asrStatusLabel.stringValue = error.localizedDescription
+            setFooterStatus(error.localizedDescription, color: .systemRed)
         }
     }
 
     @objc private func handleASRPresetChanged() {
+        cancelInFlightTest()
         guard let preset = ASRProviderPreset(rawValue: asrPresetPopup.indexOfSelectedItem) else { return }
         if let url = preset.baseURL {
             asrBaseURLField.stringValue = url
@@ -1183,8 +1360,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         if preset == .localWhisper && currentASRKeyValue.isEmpty {
             setASRKeyValue("local")
         }
-        asrStatusLabel.textColor = .secondaryLabelColor
-        asrStatusLabel.stringValue = "\(preset.title) preset selected. Paste API Key and click Save."
+        setFooterStatus("\(preset.title) preset selected. Paste API Key and click Test Connection.", color: .secondaryLabelColor)
         window?.makeFirstResponder(activeASRKeyField)
     }
 
@@ -1200,38 +1376,67 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     }
 
     @objc private func handleClearASRKey() {
+        cancelInFlightTest()
         setASRKeyValue("")
-        asrStatusLabel.textColor = .secondaryLabelColor
-        asrStatusLabel.stringValue = "API Key cleared. Click Save to remove from Keychain."
+        setFooterStatus("API Key cleared. Click Save to remove from Keychain.", color: .secondaryLabelColor)
         window?.makeFirstResponder(activeASRKeyField)
     }
 
-    @objc private func handleSaveASR() {
-        let engine = selectedASREngine()
+    private func handleTestCloudASR() {
+        guard activeTestTask == nil else { return }
+        let config = ASRConfiguration(
+            baseURL: asrBaseURLField.stringValue,
+            apiKey: currentASRKeyValue,
+            model: asrModelComboBox.stringValue
+        )
+
+        testGeneration &+= 1
+        let capturedGeneration = testGeneration
+        secondaryFooterButton.isEnabled = false
+        footerSpinner.startAnimation(nil)
+        setFooterStatus("Testing Cloud ASR connection…", color: .secondaryLabelColor)
+
+        activeTestTask = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            defer {
+                if self.testGeneration == capturedGeneration {
+                    self.activeTestTask = nil
+                    self.footerSpinner.stopAnimation(nil)
+                    self.secondaryFooterButton.isEnabled = true
+                }
+            }
+            do {
+                let result = try await self.whisperTester.testConnection(configuration: config)
+                guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
+                self.setFooterStatus("Connected: \(result). Click Save to activate.", color: .systemGreen)
+            } catch {
+                guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
+                self.setFooterStatus(error.localizedDescription, color: .systemRed)
+            }
+        }
+    }
+
+    private func handleSaveCloudASR() {
+        cancelInFlightTest()
         let keyValue = currentASRKeyValue.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if engine == .whisperAPI && keyValue.isEmpty {
-            asrStatusLabel.textColor = .systemOrange
-            asrStatusLabel.stringValue = "Enter an ASR API Key to enable Cloud Multilingual ASR."
+        if keyValue.isEmpty {
+            setFooterStatus("Enter an ASR API Key to enable Cloud Multilingual ASR.", color: .systemOrange)
             window?.makeFirstResponder(activeASRKeyField)
             return
         }
 
         do {
             try settings.saveASRConfiguration(
-                engine: engine,
+                engine: .whisperAPI,
                 baseURL: asrBaseURLField.stringValue,
                 apiKey: keyValue,
                 model: asrModelComboBox.stringValue
             )
-            asrStatusLabel.textColor = .systemGreen
-            asrStatusLabel.stringValue = engine == .whisperAPI
-                ? "Saved. Cloud Multilingual ASR (\(settings.asrModel)) is now active."
-                : "Saved."
+            setFooterStatus("Saved. Cloud Multilingual ASR (\(settings.asrModel)) is now active.", color: .systemGreen)
             onSettingsSaved?()
         } catch {
-            asrStatusLabel.textColor = .systemRed
-            asrStatusLabel.stringValue = error.localizedDescription
+            setFooterStatus(error.localizedDescription, color: .systemRed)
         }
     }
 
@@ -1244,8 +1449,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                 let keyValue = currentAPIKeyValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 if keyValue.isEmpty {
                     enableSwitch.state = .off
-                    statusLabel.textColor = .systemOrange
-                    statusLabel.stringValue = "Enter an API Key to enable LLM Refinement."
+                    setFooterStatus("Enter an API Key to enable LLM Refinement.", color: .systemOrange)
                     window?.makeFirstResponder(activeAPIKeyField)
                     return
                 }
@@ -1257,18 +1461,15 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                     )
                 } catch {
                     enableSwitch.state = .off
-                    statusLabel.textColor = .systemRed
-                    statusLabel.stringValue = error.localizedDescription
+                    setFooterStatus(error.localizedDescription, color: .systemRed)
                     return
                 }
             }
             settings.llmEnabled = true
-            statusLabel.textColor = .systemGreen
-            statusLabel.stringValue = "LLM Refinement enabled."
+            setFooterStatus("LLM Refinement enabled.", color: .systemGreen)
         } else {
             settings.llmEnabled = false
-            statusLabel.textColor = .secondaryLabelColor
-            statusLabel.stringValue = "LLM Refinement disabled."
+            setFooterStatus("LLM Refinement disabled.", color: .secondaryLabelColor)
         }
         onSettingsSaved?()
     }
@@ -1287,14 +1488,13 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
             setAPIKeyValue("ollama")
         }
 
-        statusLabel.textColor = .secondaryLabelColor
         if preset == .ollama {
-            statusLabel.stringValue = "Ollama preset selected. Ensure Ollama is running locally."
+            setFooterStatus("Ollama preset selected. Ensure Ollama is running locally.", color: .secondaryLabelColor)
         } else if preset != .custom {
-            statusLabel.stringValue = "\(preset.title) preset selected. Paste your API Key and click Test Connection."
+            setFooterStatus("\(preset.title) preset selected. Paste your API Key and click Test Connection.", color: .secondaryLabelColor)
             window?.makeFirstResponder(activeAPIKeyField)
         } else {
-            statusLabel.stringValue = ""
+            setFooterStatus("", color: .secondaryLabelColor)
             window?.makeFirstResponder(baseURLField)
         }
     }
@@ -1315,12 +1515,11 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     @objc private func handleClearKey() {
         cancelInFlightTest()
         setAPIKeyValue("")
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.stringValue = "API Key cleared. Click Save to remove it from Keychain."
+        setFooterStatus("API Key cleared. Click Save to remove it from Keychain.", color: .secondaryLabelColor)
         window?.makeFirstResponder(activeAPIKeyField)
     }
 
-    @objc private func handleSave() {
+    private func handleSaveLLM() {
         cancelInFlightTest()
 
         let keyValue = currentAPIKeyValue
@@ -1331,8 +1530,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
                 model: modelComboBox.stringValue
             )
         } catch {
-            statusLabel.textColor = .systemRed
-            statusLabel.stringValue = error.localizedDescription
+            setFooterStatus(error.localizedDescription, color: .systemRed)
             return
         }
 
@@ -1340,18 +1538,17 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         settings.llmEnabled = wantEnabled
         enableSwitch.state = wantEnabled ? .on : .off
 
-        statusLabel.textColor = .systemGreen
         if settings.llmAPIKey.isEmpty {
-            statusLabel.stringValue = "Saved (API Key removed from Keychain)."
+            setFooterStatus("Saved (API Key removed from Keychain).", color: .systemGreen)
         } else if wantEnabled {
-            statusLabel.stringValue = "Settings saved and LLM Refinement enabled."
+            setFooterStatus("Settings saved and LLM Refinement enabled.", color: .systemGreen)
         } else {
-            statusLabel.stringValue = "Settings saved."
+            setFooterStatus("Settings saved.", color: .systemGreen)
         }
         onSettingsSaved?()
     }
 
-    @objc private func handleTest() {
+    private func handleTestLLM() {
         guard activeTestTask == nil else { return }
 
         let config = LLMConfiguration(
@@ -1362,31 +1559,28 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
         testGeneration &+= 1
         let capturedGeneration = testGeneration
-        testButton.isEnabled = false
-        progressSpinner.startAnimation(nil)
-        statusLabel.textColor = .secondaryLabelColor
-        statusLabel.stringValue = "Testing connection…"
+        secondaryFooterButton.isEnabled = false
+        footerSpinner.startAnimation(nil)
+        setFooterStatus("Testing LLM connection…", color: .secondaryLabelColor)
 
         activeTestTask = Task { @MainActor [weak self] in
             guard let self = self else { return }
             defer {
                 if self.testGeneration == capturedGeneration {
                     self.activeTestTask = nil
-                    self.progressSpinner.stopAnimation(nil)
-                    self.testButton.isEnabled = true
+                    self.footerSpinner.stopAnimation(nil)
+                    self.secondaryFooterButton.isEnabled = true
                 }
             }
 
             do {
                 let result = try await self.refiner.testConnection(configuration: config)
                 guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
-                self.statusLabel.textColor = .systemGreen
-                self.statusLabel.stringValue = "Connected. Sample output: \(result)"
+                self.setFooterStatus("Connected. Sample output: \(result)", color: .systemGreen)
                 self.enableSwitch.state = .on
             } catch {
                 guard !Task.isCancelled, self.testGeneration == capturedGeneration else { return }
-                self.statusLabel.textColor = .systemRed
-                self.statusLabel.stringValue = error.localizedDescription
+                self.setFooterStatus(error.localizedDescription, color: .systemRed)
             }
         }
     }

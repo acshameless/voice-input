@@ -199,19 +199,21 @@ final class VoiceInputTests: XCTestCase {
 
     // MARK: Settings & Keychain Error Propagation (P1-03)
 
-    func testDefaultLanguageIsSimplifiedChineseAndPersists() {
+    func testDefaultLanguageIsAutoDetectAndPersists() {
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
-        XCTAssertEqual(settings.language, .simplifiedChinese)
-        XCTAssertEqual(settings.language.rawValue, "zh-CN")
+        XCTAssertEqual(settings.language, .auto)
+        XCTAssertEqual(settings.language.rawValue, "auto")
+        XCTAssertNil(settings.language.whisperLanguageCode)
 
         settings.language = .japanese
         let reloaded = AppSettings(defaults: defaults, secretStore: secretStore)
         XCTAssertEqual(reloaded.language, .japanese)
+        XCTAssertEqual(reloaded.language.whisperLanguageCode, "ja")
     }
 
-    func testAllFiveLanguagesAvailable() {
+    func testAllSixLanguagesAvailable() {
         let codes = Set(RecognitionLanguage.allCases.map(\.rawValue))
-        XCTAssertEqual(codes, ["zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"])
+        XCTAssertEqual(codes, ["auto", "zh-CN", "zh-TW", "en-US", "ja-JP", "ko-KR"])
     }
 
     func testLLMSettingsAtomicSaveAndKeychainFailureDoesNotCorruptExistingConfig() throws {
@@ -877,5 +879,22 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(settings.localWhisperModelID, "small")
         settings.localWhisperModelID = "large-v3-turbo-q5_0"
         XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).localWhisperModelID, "large-v3-turbo-q5_0")
+
+        // ModelDownloadSource URLs & persistence
+        let small = LocalWhisperModel.find(id: "small")
+        XCTAssertEqual(
+            small.downloadURL(for: .modelScope).absoluteString,
+            "https://modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/ggml-small.bin"
+        )
+        XCTAssertEqual(
+            small.downloadURL(for: .hfMirror).absoluteString,
+            "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+        )
+        XCTAssertEqual(
+            small.downloadURL(for: .huggingFace).absoluteString,
+            "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"
+        )
+        settings.modelDownloadSource = .huggingFace
+        XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).modelDownloadSource, .huggingFace)
     }
 }

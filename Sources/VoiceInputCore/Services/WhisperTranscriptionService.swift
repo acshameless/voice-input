@@ -46,6 +46,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
     private let recorder: FastPCMAudioRecorder
     private let stateQueue = DispatchQueue(label: "com.voiceinput.whisper.state")
     private var currentSessionID: UInt64 = 0
+    private var sessionLanguage: RecognitionLanguage = .auto
 
     public init(
         settings: AppSettings = .shared,
@@ -95,7 +96,6 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
     }
 
     public func startRecording(language: RecognitionLanguage) throws -> UInt64 {
-        _ = language
         let micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         guard micGranted else { throw WhisperASRError.microphoneNotAuthorized }
 
@@ -111,6 +111,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         let sessionID: UInt64 = stateQueue.sync {
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
+            sessionLanguage = language
             return currentSessionID
         }
 
@@ -138,9 +139,10 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
             sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
         )
         let config = settings.asrConfiguration
+        let langCode = stateQueue.sync { sessionLanguage.whisperLanguageCode }
 
         do {
-            let text = try await transcribeWAV(wavData: wavData, configuration: config)
+            let text = try await transcribeWAV(wavData: wavData, configuration: config, languageCode: langCode)
             return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
         } catch {
             NSLog("VoiceInput Multilingual ASR failed: \(error.localizedDescription)")
@@ -162,7 +164,22 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         recorder.cancel(sessionID: sessionID)
     }
 
-    public func transcribeWAV(wavData: Data, configuration: ASRConfiguration) async throws -> String {
+    public func testConnection(configuration: ASRConfiguration) async throws -> String {
+        // Send a tiny 0.25s silent WAV to verify endpoint, auth, and model name
+        let silentWAV = Self.encodeWAV(samples: Array(repeating: 0, count: 4000), sampleRate: 16_000)
+        do {
+            let text = try await transcribeWAV(wavData: silentWAV, configuration: configuration, languageCode: nil)
+            return text.isEmpty ? "Endpoint reachable" : text
+        } catch WhisperASRError.emptyResponse {
+            return "Endpoint reachable & authenticated"
+        }
+    }
+
+    public func transcribeWAV(
+        wavData: Data,
+        configuration: ASRConfiguration,
+        languageCode: String? = nil
+    ) async throws -> String {
         let url = try Self.validatedTranscriptionURL(baseURL: configuration.baseURL)
         let apiKey = configuration.apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         let model = configuration.model.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -174,7 +191,8 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         let body = Self.buildMultipartBody(
             wavData: wavData,
             model: model,
-            boundary: boundary
+            boundary: boundary,
+            languageCode: languageCode
         )
 
         var request = URLRequest(url: url)
@@ -235,7 +253,12 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         return data
     }
 
-    public static func buildMultipartBody(wavData: Data, model: String, boundary: String) -> Data {
+    public static func buildMultipartBody(
+        wavData: Data,
+        model: String,
+        boundary: String,
+        languageCode: String? = nil
+    ) -> Data {
         var body = Data()
         func appendField(_ name: String, _ value: String) {
             body.append("--\(boundary)\r\n".data(using: .utf8)!)
@@ -245,6 +268,9 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
         appendField("model", model)
         appendField("response_format", "json")
+        if let lang = languageCode, !lang.isEmpty {
+            appendField("language", lang)
+        }
 
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)

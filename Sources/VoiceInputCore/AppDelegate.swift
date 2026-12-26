@@ -15,6 +15,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sessionController: DictationSessionController!
     private var settingsWindowController: LLMSettingsWindowController?
     private var accessibilityPollTimer: Timer?
+    private var settingsObserver: NSObjectProtocol?
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         setupHiddenEditMenu()
@@ -34,9 +35,25 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         fnMonitor.setHotkey(settings.pushToTalkKey)
         startPermissionsAndMonitor()
         speechService.prewarm(language: settings.language)
+
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputSettingsDidChange,
+            object: settings,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.refreshPermissionWarnings()
+                self.speechService.prewarm(language: self.settings.language)
+            }
+        }
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
+        if let observer = settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+            settingsObserver = nil
+        }
         accessibilityPollTimer?.invalidate()
         fnMonitor.stop()
         sessionController?.handleFnCancel()

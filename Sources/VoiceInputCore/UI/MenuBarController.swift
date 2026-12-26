@@ -46,6 +46,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private var lastNotice: String?
     private var pulseTimer: Timer?
     private var pulsePhase = false
+    private var settingsObserver: NSObjectProtocol?
 
     public init(settings: AppSettings = .shared) {
         self.settings = settings
@@ -54,6 +55,21 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         configureStatusItem()
         buildMenu()
         refreshMenuState()
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputSettingsDidChange,
+            object: settings,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshMenuState()
+            }
+        }
+    }
+
+    deinit {
+        if let observer = settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     private func configureStatusItem() {
@@ -233,9 +249,9 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         let modeLabel: String
         switch activeEngine {
         case .localWhisper where settings.isLocalWhisperReady:
-            modeLabel = "Local Whisper"
+            modeLabel = "Local Whisper • \(activeLang.shortLabel)"
         case .whisperAPI where settings.isWhisperASRConfigured:
-            modeLabel = "Cloud ASR"
+            modeLabel = "Cloud ASR • \(activeLang.shortLabel)"
         default:
             modeLabel = activeLang.shortLabel
         }

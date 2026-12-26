@@ -40,6 +40,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
     private let serverQueue = DispatchQueue(label: "com.voiceinput.localwhisper.server", qos: .utility)
 
     private var currentSessionID: UInt64 = 0
+    private var sessionLanguage: RecognitionLanguage = .auto
     private var serverProcess: Process?
     private var serverModelPath: String?
     private var serverPort: Int = 18181
@@ -84,7 +85,6 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
     }
 
     public func startRecording(language: RecognitionLanguage) throws -> UInt64 {
-        _ = language
         let micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         guard micGranted else { throw LocalWhisperError.microphoneNotAuthorized }
 
@@ -103,6 +103,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         let sessionID: UInt64 = stateQueue.sync {
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
+            sessionLanguage = language
             return currentSessionID
         }
 
@@ -137,14 +138,15 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             samples: samples,
             sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
         )
+        let langCode = stateQueue.sync { sessionLanguage.whisperLanguageCode } ?? "auto"
 
         do {
             // Fast path: resident Metal-warm whisper-server on 127.0.0.1
-            if let text = try? await transcribeViaResidentServer(wavData: wavData) {
+            if let text = try? await transcribeViaResidentServer(wavData: wavData, languageCode: langCode) {
                 return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
             }
             // Reliable fallback: direct whisper-cli invocation
-            let text = try await transcribeViaCLI(wavData: wavData, modelPath: modelURL.path)
+            let text = try await transcribeViaCLI(wavData: wavData, modelPath: modelURL.path, languageCode: langCode)
             return SpeechRecognitionOutcome(text: text, isFinal: true, timedOut: false)
         } catch {
             NSLog("VoiceInput Local Whisper failed: \(error.localizedDescription)")
@@ -210,7 +212,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         serverModelPath = nil
     }
 
-    private func transcribeViaResidentServer(wavData: Data) async throws -> String {
+    private func transcribeViaResidentServer(wavData: Data, languageCode: String) async throws -> String {
         let port: Int? = serverQueue.sync {
             guard let proc = serverProcess, proc.isRunning else { return nil }
             return serverPort
@@ -229,6 +231,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         }
         appendField("response_format", "json")
         appendField("temperature", "0.0")
+        appendField("language", languageCode)
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
         body.append("Content-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
@@ -253,7 +256,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         return cleaned
     }
 
-    private func transcribeViaCLI(wavData: Data, modelPath: String) async throws -> String {
+    private func transcribeViaCLI(wavData: Data, modelPath: String, languageCode: String) async throws -> String {
         guard let cliBin = LocalASRModelManager.findWhisperCLIBinary() else {
             throw LocalWhisperError.runtimeNotInstalled
         }
@@ -276,7 +279,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                 proc.arguments = [
                     "-m", modelPath,
                     "-f", tempURL.path,
-                    "-l", "auto",
+                    "-l", languageCode,
                     "--no-timestamps",
                     "-nt",
                     "-np"

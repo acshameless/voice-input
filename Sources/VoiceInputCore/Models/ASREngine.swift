@@ -83,6 +83,39 @@ public enum ASRProviderPreset: Int, CaseIterable {
     }
 }
 
+/// Selectable model mirror source so users in China (ModelScope / HF-Mirror) and global users (Hugging Face)
+/// can download local Whisper weights at full speed.
+public enum ModelDownloadSource: String, CaseIterable, Codable, Sendable {
+    case modelScope = "modelScope"
+    case hfMirror = "hfMirror"
+    case huggingFace = "huggingFace"
+
+    public static var defaultSource: ModelDownloadSource {
+        let preferred = Locale.preferredLanguages.first?.lowercased() ?? ""
+        let region = Locale.current.region?.identifier.uppercased() ?? ""
+        if region == "CN" || preferred.hasPrefix("zh-hans") || preferred.hasPrefix("zh-cn") {
+            return .modelScope
+        }
+        return .huggingFace
+    }
+
+    public var displayName: String {
+        switch self {
+        case .modelScope: return "ModelScope (魔搭社区 · 中国高速)"
+        case .hfMirror: return "HF-Mirror (中国镜像)"
+        case .huggingFace: return "Hugging Face (Global)"
+        }
+    }
+
+    public var fallbackSources: [ModelDownloadSource] {
+        switch self {
+        case .modelScope: return [.hfMirror, .huggingFace]
+        case .hfMirror: return [.modelScope, .huggingFace]
+        case .huggingFace: return [.hfMirror, .modelScope]
+        }
+    }
+}
+
 /// Curated on-device GGML Whisper models downloadable directly from Settings.
 public struct LocalWhisperModel: Identifiable, Equatable, Sendable {
     public let id: String
@@ -108,12 +141,24 @@ public struct LocalWhisperModel: Identifiable, Equatable, Sendable {
         self.expectedMinBytes = expectedMinBytes
     }
 
+    public var modelScopeURL: URL {
+        URL(string: "https://modelscope.cn/models/iceCream2025/whisper.cpp/resolve/master/\(filename)")!
+    }
+
     public var huggingFaceURL: URL {
         URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/\(filename)")!
     }
 
     public var mirrorURL: URL {
         URL(string: "https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/\(filename)")!
+    }
+
+    public func downloadURL(for source: ModelDownloadSource) -> URL {
+        switch source {
+        case .modelScope: return modelScopeURL
+        case .hfMirror: return mirrorURL
+        case .huggingFace: return huggingFaceURL
+        }
     }
 
     public static let catalog: [LocalWhisperModel] = [
