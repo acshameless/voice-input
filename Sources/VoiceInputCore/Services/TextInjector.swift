@@ -48,8 +48,8 @@ public final class TextInjector: TextInjecting {
     private let postPasteRetentionNanoseconds: UInt64
 
     public init(
-        cjkSwitchDelayNanoseconds: UInt64 = 45_000_000,
-        postPasteRetentionNanoseconds: UInt64 = 220_000_000
+        cjkSwitchDelayNanoseconds: UInt64 = 30_000_000,
+        postPasteRetentionNanoseconds: UInt64 = 120_000_000
     ) {
         self.cjkSwitchDelayNanoseconds = cjkSwitchDelayNanoseconds
         self.postPasteRetentionNanoseconds = postPasteRetentionNanoseconds
@@ -135,7 +135,7 @@ public final class TextInjector: TextInjecting {
         let retentionDelay = postPasteRetentionNanoseconds
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             if pressEnterAfterPaste {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.055) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.040) { [weak self] in
                     guard let self = self, validateFocus() else { return }
                     _ = self.postReturnKey()
                 }

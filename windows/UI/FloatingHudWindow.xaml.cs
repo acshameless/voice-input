@@ -31,11 +31,26 @@ public partial class FloatingHudWindow : Window
     private bool _refiningMode;
     private double _phase;
 
+    private static readonly Brush RedBrush = CreateFrozen(229, 72, 77);
+    private static readonly Brush GreenBrush = CreateFrozen(47, 168, 102);
+    private static readonly Brush OrangeBrush = CreateFrozen(229, 130, 60);
+    private static readonly Brush GoldBrightBrush = CreateFrozen(231, 201, 131);
+    private static readonly Brush GoldMutedBrush = CreateFrozen(198, 154, 75);
+    private static readonly Brush IvoryMutedBrush = CreateFrozen(198, 212, 205);
+
+    private static SolidColorBrush CreateFrozen(byte r, byte g, byte b)
+    {
+        var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+
     public FloatingHudWindow()
     {
         InitializeComponent();
         _bars = new[] { Bar0, Bar1, Bar2, Bar3, Bar4 };
-        _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        // 30 FPS halves WPF render wakeups while keeping 5-bar motion smooth
+        _waveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _waveTimer.Tick += (_, _) => TickWave();
         SourceInitialized += (_, _) => ApplyNoActivateStyle();
     }
@@ -54,10 +69,10 @@ public partial class FloatingHudWindow : Window
             _refiningMode = false;
             _targetRms = 0;
             _smoothed = 0;
-            StatusDot.Fill = new SolidColorBrush(Color.FromRgb(229, 72, 77));
+            StatusDot.Fill = RedBrush;
             StatusText.Text = placeholder;
-            StatusText.Foreground = new SolidColorBrush(Color.FromRgb(198, 212, 205));
-            SetBarColor(Color.FromRgb(231, 201, 131));
+            StatusText.Foreground = IvoryMutedBrush;
+            SetBarBrush(GoldBrightBrush);
             PositionBottomCenter();
             Show();
             _waveTimer.Start();
@@ -74,10 +89,10 @@ public partial class FloatingHudWindow : Window
         Dispatcher.Invoke(() =>
         {
             _refiningMode = true;
-            StatusDot.Fill = new SolidColorBrush(Color.FromRgb(231, 201, 131));
+            StatusDot.Fill = GoldBrightBrush;
             StatusText.Text = message;
-            StatusText.Foreground = new SolidColorBrush(Color.FromRgb(231, 201, 131));
-            SetBarColor(Color.FromRgb(198, 154, 75));
+            StatusText.Foreground = GoldBrightBrush;
+            SetBarBrush(GoldMutedBrush);
             PositionBottomCenter();
         });
     }
@@ -87,10 +102,10 @@ public partial class FloatingHudWindow : Window
         Dispatcher.Invoke(async () =>
         {
             _waveTimer.Stop();
-            var color = isSuccess ? Color.FromRgb(47, 168, 102) : Color.FromRgb(229, 130, 60);
-            StatusDot.Fill = new SolidColorBrush(color);
+            var brush = isSuccess ? GreenBrush : OrangeBrush;
+            StatusDot.Fill = brush;
             StatusText.Text = message;
-            StatusText.Foreground = new SolidColorBrush(color);
+            StatusText.Foreground = brush;
             PositionBottomCenter();
             if (!IsVisible) Show();
             await Task.Delay(isSuccess ? 2400 : 2200);
@@ -111,7 +126,7 @@ public partial class FloatingHudWindow : Window
     {
         if (_refiningMode)
         {
-            _phase += 0.09;
+            _phase += 0.16;
             for (int i = 0; i < _bars.Length; i++)
             {
                 double w = 0.5 + 0.5 * Math.Sin(_phase - i * 0.65);
@@ -130,9 +145,8 @@ public partial class FloatingHudWindow : Window
         }
     }
 
-    private void SetBarColor(Color color)
+    private void SetBarBrush(Brush brush)
     {
-        Brush brush = new SolidColorBrush(color);
         foreach (var bar in _bars) bar.Background = brush;
     }
 

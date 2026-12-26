@@ -111,6 +111,14 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                 return
             }
 
+            // Pre-allocate a single reusable conversion buffer outside the real-time audio tap (zero heap mallocs per callback)
+            let ratio = Self.targetSampleRate / inputFormat.sampleRate
+            let maxOutCapacity = AVAudioFrameCount(ceil(4096.0 * ratio)) + 64
+            guard let reusableConverted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: maxOutCapacity) else {
+                self.failSession(sessionID, error: PCMAudioRecorderError.converterUnavailable, onError: onError)
+                return
+            }
+
             inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
                 guard let self = self else { return }
 
@@ -120,13 +128,10 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                     onAudioLevel(level)
                 }
 
-                let ratio = Self.targetSampleRate / inputFormat.sampleRate
-                let outCapacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 16
-                guard let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCapacity) else { return }
-
+                reusableConverted.frameLength = 0
                 var consumed = false
                 var convError: NSError?
-                let status = converter.convert(to: converted, error: &convError) { _, outStatus in
+                let status = converter.convert(to: reusableConverted, error: &convError) { _, outStatus in
                     if consumed {
                         outStatus.pointee = .noDataNow
                         return nil
@@ -137,9 +142,9 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                 }
 
                 guard status != .error, convError == nil,
-                      let int16Data = converted.int16ChannelData?[0] else { return }
+                      let int16Data = reusableConverted.int16ChannelData?[0] else { return }
 
-                let count = Int(converted.frameLength)
+                let count = Int(reusableConverted.frameLength)
                 if count > 0 {
                     let slice = UnsafeBufferPointer(start: int16Data, count: count)
                     self.stateQueue.async {
@@ -164,8 +169,8 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
     }
 
     public func stop(sessionID: UInt64) async -> [Int16] {
-        // Capture trailing 120ms so the user's final syllable is never clipped when releasing the key
-        try? await Task.sleep(nanoseconds: 120_000_000)
+        // Capture trailing 85ms (>4 CoreAudio buffers) so final syllables are never clipped
+        try? await Task.sleep(nanoseconds: 85_000_000)
 
         return await withCheckedContinuation { continuation in
             audioQueue.async { [weak self] in
@@ -225,22 +230,25 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
         let frameSize = max(1, sampleRate / 50) // 20ms frames
         guard samples.count >= frameSize else { return [] }
 
+        let thresholdSq = Int64(rmsThreshold * rmsThreshold) * Int64(frameSize)
         var firstSpeechFrame: Int?
         var lastSpeechFrame: Int?
         let totalFrames = samples.count / frameSize
 
-        for f in 0..<totalFrames {
-            let start = f * frameSize
-            let end = start + frameSize
-            var sumSq: Double = 0
-            for i in start..<end {
-                let v = Double(samples[i])
-                sumSq += v * v
-            }
-            let rms = sqrt(sumSq / Double(frameSize))
-            if rms >= rmsThreshold {
-                if firstSpeechFrame == nil { firstSpeechFrame = f }
-                lastSpeechFrame = f
+        // Pure Int64 inner loop over UnsafeBufferPointer (zero Double casts, zero bounds checks)
+        samples.withUnsafeBufferPointer { buf in
+            guard let base = buf.baseAddress else { return }
+            for f in 0..<totalFrames {
+                let start = f * frameSize
+                var sumSq: Int64 = 0
+                for i in start..<(start + frameSize) {
+                    let v = Int64(base[i])
+                    sumSq &+= v &* v
+                }
+                if sumSq >= thresholdSq {
+                    if firstSpeechFrame == nil { firstSpeechFrame = f }
+                    lastSpeechFrame = f
+                }
             }
         }
 

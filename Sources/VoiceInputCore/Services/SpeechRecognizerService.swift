@@ -1,3 +1,4 @@
+import Accelerate
 import AVFoundation
 import Foundation
 import Speech
@@ -507,19 +508,15 @@ public final class SpeechRecognizerService: SpeechRecognizing {
         return pendingCont
     }
 
-    /// Computes a normalized [0.0, 1.0] audio level from real-time PCM RMS amplitude.
+    /// Computes a normalized [0.0, 1.0] audio level from real-time PCM RMS amplitude
+    /// using Apple Accelerate SIMD (`vDSP_rmsqv`) for minimal audio-thread CPU usage.
     public static func normalizedRMSLevel(from buffer: AVAudioPCMBuffer) -> Double {
         guard let channelData = buffer.floatChannelData?[0] else { return 0.0 }
-        let frameLength = Int(buffer.frameLength)
+        let frameLength = vDSP_Length(buffer.frameLength)
         guard frameLength > 0 else { return 0.0 }
 
-        var sumSquares: Float = 0.0
-        for i in 0..<frameLength {
-            let sample = channelData[i]
-            sumSquares += sample * sample
-        }
-
-        let rms = sqrt(sumSquares / Float(frameLength))
+        var rms: Float = 0.0
+        vDSP_rmsqv(channelData, 1, &rms, frameLength)
         return normalizeRMS(Double(rms))
     }
 

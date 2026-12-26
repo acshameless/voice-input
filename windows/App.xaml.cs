@@ -46,6 +46,7 @@ public partial class App : System.Windows.Application
     {
         _hotkeyHook.Dispose();
         _audio.Dispose();
+        _asr.Dispose();
         _trayIcon?.Dispose();
         base.OnExit(e);
     }

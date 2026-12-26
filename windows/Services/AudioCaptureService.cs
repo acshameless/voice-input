@@ -93,25 +93,26 @@ public sealed class AudioCaptureService : IDisposable
     }
 
     /// <summary>
-    /// Energy-based VAD silence trimmer preserving 120ms natural padding.
+    /// Fast integer-arithmetic VAD silence trimmer preserving 350ms natural padding.
     /// </summary>
     public static short[] TrimSilence(short[] samples, double rmsThreshold = 85.0, int paddingMs = 350)
     {
         int frameSize = TargetSampleRate / 50; // 20ms
         if (samples.Length < frameSize) return Array.Empty<short>();
 
+        long thresholdSq = (long)(rmsThreshold * rmsThreshold) * frameSize;
         int firstSpeech = -1, lastSpeech = -1;
         int totalFrames = samples.Length / frameSize;
         for (int f = 0; f < totalFrames; f++)
         {
             int start = f * frameSize;
-            double sumSq = 0;
+            long sumSq = 0;
             for (int i = 0; i < frameSize; i++)
             {
-                double v = samples[start + i];
+                long v = samples[start + i];
                 sumSq += v * v;
             }
-            if (Math.Sqrt(sumSq / frameSize) >= rmsThreshold)
+            if (sumSq >= thresholdSq)
             {
                 if (firstSpeech < 0) firstSpeech = f;
                 lastSpeech = f;

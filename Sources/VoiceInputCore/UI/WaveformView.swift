@@ -107,7 +107,8 @@ public final class WaveformView: NSView {
         refiningPhase = 0.0
         updateBarColors(alpha: 0.95)
 
-        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+        // 30 FPS halves GPU/CoreAnimation wakeups while keeping 5-bar envelope motion silky smooth
+        let timer = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
             self?.tick()
         }
         RunLoop.main.add(timer, forMode: .common)

@@ -166,8 +166,10 @@ public final class PersonalVoiceProfileStore: @unchecked Sendable {
         "how", "why", "who", "all", "one", "two", "out", "about", "there", "their", "then"
     ]
 
+    private static let candidateTermRegex = try? NSRegularExpression(pattern: #"[A-Za-z][A-Za-z0-9._+-]{2,24}"#)
+
     public static func extractCandidateTerms(from text: String) -> [String] {
-        guard let regex = try? NSRegularExpression(pattern: #"[A-Za-z][A-Za-z0-9._+-]{2,24}"#) else {
+        guard let regex = candidateTermRegex else {
             return []
         }
         let ns = text as NSString
