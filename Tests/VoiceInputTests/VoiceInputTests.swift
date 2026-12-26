@@ -934,5 +934,18 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(SmartPunctuator.punctuate("我已经完成了全部重构工作"), "我已经完成了全部重构工作。")
         XCTAssertEqual(SmartPunctuator.punctuate("what time is it"), "what time is it?")
         XCTAssertEqual(SmartPunctuator.punctuate("hello world"), "hello world.")
+
+        // PersonalVoiceProfileStore local learning, accent override & tone inference
+        let profile = PersonalVoiceProfileStore(defaults: defaults)
+        profile.accent = .englishUK
+        XCTAssertEqual(profile.accent.englishLocaleOverride?.identifier, "en-GB")
+        profile.learn(from: "Deploy VoiceInput to Cloudflare Pages")
+        profile.learn(from: "Cloudflare Workers and VoiceInput")
+        XCTAssertTrue(profile.topLearnedTerms().contains("VoiceInput"))
+        XCTAssertTrue(profile.topLearnedTerms().contains("Cloudflare"))
+        XCTAssertEqual(DetectedTone.infer(text: "这个可以吗？", peakRMS: 0.3), .inquisitive)
+        XCTAssertEqual(DetectedTone.infer(text: "太棒了！", peakRMS: 0.8), .energetic)
+        profile.reset()
+        XCTAssertTrue(profile.topLearnedTerms().isEmpty)
     }
 }

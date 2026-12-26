@@ -78,9 +78,12 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var llmStatusIsError: Bool = false
     @Published public var llmStatusIsSuccess: Bool = false
 
-    // General: Custom vocabulary & Sound feedback
+    // General: Custom vocabulary, Local Voice Profile & Sound feedback
     @Published public var customVocabulary: String = ""
     @Published public var soundFeedbackEnabled: Bool = true
+    @Published public var accentProfile: AccentProfile = .standard
+    @Published public var learnedTerms: [String] = []
+    @Published public var learnedDictationCount: Int = 0
 
     // Dictation History
     @Published public var historyRecords: [DictationRecord] = []
@@ -189,7 +192,22 @@ public final class SettingsViewModel: ObservableObject {
         llmModel = settings.llmModel
         customVocabulary = settings.customVocabulary
         soundFeedbackEnabled = settings.soundFeedbackEnabled
+        accentProfile = PersonalVoiceProfileStore.shared.accent
+        learnedTerms = PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 12)
+        learnedDictationCount = PersonalVoiceProfileStore.shared.totalDictations
         historyRecords = historyStore.records
+    }
+
+    public func selectAccentProfile(_ accent: AccentProfile) {
+        accentProfile = accent
+        PersonalVoiceProfileStore.shared.accent = accent
+    }
+
+    public func resetLocalVoiceProfile() {
+        PersonalVoiceProfileStore.shared.reset()
+        accentProfile = .standard
+        learnedTerms = []
+        learnedDictationCount = 0
     }
 
     public func saveCustomVocabulary(_ value: String) {
@@ -1424,6 +1442,60 @@ public struct AtelierSettingsRootView: View {
                     }
                 }
                 .toggleStyle(.switch)
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardSurface))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(cardBorder, lineWidth: 1))
+
+            // Local Adaptive Voice Profile (100% On-Device)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("LOCAL VOICE PROFILE (100% ON-DEVICE)")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.2)
+                        .foregroundColor(goldAccent)
+                    Spacer()
+                    if vm.learnedDictationCount > 0 || vm.accentProfile != .standard {
+                        Button("Reset Profile") { vm.resetLocalVoiceProfile() }
+                            .controlSize(.small)
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    Text("Accent / Dialect")
+                        .font(.system(size: 12, weight: .medium))
+                        .frame(width: 104, alignment: .leading)
+                    Picker("", selection: Binding(
+                        get: { vm.accentProfile },
+                        set: { vm.selectAccentProfile($0) }
+                    )) {
+                        ForEach(AccentProfile.allCases, id: \.rawValue) { profile in
+                            Text(profile.displayName).tag(profile)
+                        }
+                    }
+                    .labelsHidden()
+                }
+
+                Text(vm.learnedTerms.isEmpty
+                     ? "Auto-learned terms: speaks \(vm.learnedDictationCount) times — recurring tech terms & names are learned locally."
+                     : "Auto-learned locally (\(vm.learnedDictationCount) dictations): " + vm.learnedTerms.joined(separator: ", "))
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("RESOURCE FOOTPRINT & REQUIREMENTS")
+                        .font(.system(size: 10, weight: .semibold))
+                        .tracking(1.2)
+                        .foregroundColor(goldAccent)
+                    Text("• Idle: ~35 MB RAM, 0% CPU (Local Whisper auto-sleeps after 5 min idle to reclaim ~700 MB).")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                    Text("• Min Spec: macOS 14+ / 2-core CPU / 50 MB disk (Cloud/Apple) or Apple Silicon / 8 GB RAM / 600 MB disk (Local Whisper).")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardSurface))

@@ -44,6 +44,8 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
     private var serverProcess: Process?
     private var serverModelPath: String?
     private var serverPort: Int = 18181
+    private var idleUnloadWorkItem: DispatchWorkItem?
+    private static let idleUnloadSeconds: TimeInterval = 300 // Auto-sleep after 5 min idle to free ~700MB RAM
 
     public init(
         settings: AppSettings = .shared,
@@ -174,6 +176,7 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         guard let serverBin = LocalASRModelManager.findWhisperServerBinary() else { return }
         serverQueue.async { [weak self] in
             guard let self = self else { return }
+            self.scheduleIdleUnloadLocked()
             if let proc = self.serverProcess, proc.isRunning, self.serverModelPath == modelPath {
                 return
             }
@@ -182,12 +185,14 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             let port = Int.random(in: 18100...18900)
             let proc = Process()
             proc.executableURL = serverBin
+            // Cap CPU threads conservatively (2-4) so background transcription never spikes fans or starves apps
+            let threads = min(4, max(2, ProcessInfo.processInfo.activeProcessorCount / 2))
             proc.arguments = [
                 "-m", modelPath,
                 "-l", "auto",
                 "--host", "127.0.0.1",
                 "--port", String(port),
-                "-t", String(max(4, ProcessInfo.processInfo.activeProcessorCount / 2)),
+                "-t", String(threads),
                 "--flash-attn",
                 "-bo", "1",
                 "-bs", "1"
@@ -200,14 +205,27 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                 self.serverProcess = proc
                 self.serverModelPath = modelPath
                 self.serverPort = port
-                NSLog("VoiceInput: Started resident whisper-server on 127.0.0.1:\(port)")
+                NSLog("VoiceInput: Started resident whisper-server on 127.0.0.1:\(port) (threads=\(threads))")
             } catch {
                 NSLog("VoiceInput: Failed to start whisper-server: \(error.localizedDescription)")
             }
         }
     }
 
+    private func scheduleIdleUnloadLocked() {
+        idleUnloadWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self = self else { return }
+            NSLog("VoiceInput: Auto-sleeping whisper-server after 5 min idle to reclaim RAM.")
+            self.terminateServerLocked()
+        }
+        idleUnloadWorkItem = item
+        serverQueue.asyncAfter(deadline: .now() + Self.idleUnloadSeconds, execute: item)
+    }
+
     private func terminateServerLocked() {
+        idleUnloadWorkItem?.cancel()
+        idleUnloadWorkItem = nil
         if let proc = serverProcess, proc.isRunning {
             proc.terminate()
         }
@@ -233,7 +251,8 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         form.addField(name: "language", value: languageCode)
         // Never pass an English-containing prompt during `auto` language detection.
         if languageCode == "zh" {
-            let vocab = settings.customVocabularyTerms.joined(separator: "、")
+            let vocab = (settings.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 12))
+                .joined(separator: "、")
             let prompt = vocab.isEmpty
                 ? "以下是普通话语音输入，请输出简体中文并保留标点符号。"
                 : "以下是普通话语音输入，常用词：\(vocab)。"

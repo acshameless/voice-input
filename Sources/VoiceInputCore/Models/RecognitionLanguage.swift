@@ -16,6 +16,8 @@ public enum RecognitionLanguage: String, CaseIterable, Codable, Sendable {
         switch self {
         case .auto:
             return Self.preferredAppleLocale()
+        case .english:
+            return PersonalVoiceProfileStore.shared.accent.englishLocaleOverride ?? Locale(identifier: rawValue)
         default:
             return Locale(identifier: rawValue)
         }

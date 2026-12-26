@@ -277,10 +277,14 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             throw LLMRefinerError.missingModel
         }
 
-        let customTerms = AppSettings.shared.customVocabularyTerms
-        let effectivePrompt = customTerms.isEmpty
-            ? Self.systemPrompt
-            : Self.systemPrompt + "\nPreferred custom vocabulary / exact spelling: " + customTerms.joined(separator: ", ")
+        let customTerms = Array(Set(AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15))).sorted()
+        var effectivePrompt = Self.systemPrompt
+        if let accentHint = PersonalVoiceProfileStore.shared.accent.promptHint {
+            effectivePrompt += "\nSpeaker accent/dialect context: " + accentHint
+        }
+        if !customTerms.isEmpty {
+            effectivePrompt += "\nPreferred custom vocabulary / exact spelling: " + customTerms.joined(separator: ", ")
+        }
 
         let payload = ChatCompletionRequest(
             model: trimmedModel,

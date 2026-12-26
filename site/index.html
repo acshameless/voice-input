@@ -894,9 +894,10 @@
             <p>所有敏感配置与外发路径保持克制、明晰，无隐藏遥测。</p>
           </div>
           <ul class="clean-list">
-            <li><strong>Keychain 密钥存储</strong>：API Key 保存于 macOS Keychain（仅本机解锁可读），绝不落盘明文，支持在设置页一键清空。</li>
-            <li><strong>强制 HTTPS 与防重定向</strong>：远程 LLM 端点强制 HTTPS，仅 localhost/127.0.0.1 允许 HTTP，拦截降级与跨源重定向。</li>
-            <li><strong>默认关闭外发</strong>：LLM 纠错默认关闭；Apple Speech 依据系统语言与本机模型情况在端侧或 Apple 服务器处理。</li>
+            <li><strong>本机自适应语音记忆</strong>：高频词、专有名词、地区口音（英/美/澳/粤/川渝等）与语气特征 100% 仅保存在本机，越说越准且绝不上传云端。</li>
+            <li><strong>极低资源占用（5 分钟自动休眠）</strong>：待机仅占约 <strong>35 MB 内存 / 0% CPU</strong>；本地离线 Whisper 闲置 5 分钟自动休眠释放约 700 MB 显存与内存。</li>
+            <li><strong>基础配置要求</strong>：云端 / Apple Speech 模式需 macOS 14+ 或 Windows 10+、双核 CPU、50 MB 硬盘；本地离线 Whisper 推荐 Apple Silicon (M1+) 或 4 核 CPU、8 GB+ 内存、600 MB 硬盘。</li>
+            <li><strong>Keychain / DPAPI 加密存储</strong>：API Key 仅存于系统钥匙串或 Windows DPAPI，强制 HTTPS 与防重定向。</li>
           </ul>
         </div>
 

@@ -78,6 +78,7 @@ public final class DictationSessionController {
 
     private var targetAppPID: pid_t?
     private var focusChangedDuringSession = false
+    private var sessionPeakRMS: Double = 0.0
     private var activeTask: Task<Void, Never>?
 
     public init(
@@ -124,6 +125,7 @@ public final class DictationSessionController {
                 guard let self = self,
                       case .recording(let activeID, _) = self.state,
                       activeID == sessionID else { return }
+                if level > self.sessionPeakRMS { self.sessionPeakRMS = level }
                 self.hud.updateAudioLevel(level)
             }
         }
@@ -161,6 +163,7 @@ public final class DictationSessionController {
         let language = settings.language
         targetAppPID = frontmostPID
         focusChangedDuringSession = false
+        sessionPeakRMS = 0.0
 
         do {
             let sessionID = try speechService.startRecording(language: language)
@@ -242,8 +245,11 @@ public final class DictationSessionController {
 
             // Apply zero-latency smart punctuation (tone/pause/rhythm) when text lacks natural punctuation
             finalText = SmartPunctuator.punctuate(finalText)
+            let tone = DetectedTone.infer(text: finalText, peakRMS: self.sessionPeakRMS)
+            PersonalVoiceProfileStore.shared.learn(from: finalText)
 
             let latencyMs = Int((CFAbsoluteTimeGetCurrent() - stopStartTime) * 1000)
+            let langWithTone = "\(self.settings.language.shortLabel) · \(tone.rawValue)"
 
             // Focus validator (fail-closed, includes A->B->A latch, re-checked synchronously right before Cmd+V)
             let validateFocus: @MainActor () -> Bool = { [weak self] in
@@ -261,7 +267,7 @@ public final class DictationSessionController {
                 DictationHistoryStore.shared.append(
                     text: finalText,
                     engineLabel: self.settings.asrEngine.shortLabel,
-                    languageLabel: self.settings.language.shortLabel,
+                    languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
                 NSPasteboard.general.clearContents()
@@ -283,7 +289,7 @@ public final class DictationSessionController {
                 DictationHistoryStore.shared.append(
                     text: finalText,
                     engineLabel: self.settings.asrEngine.shortLabel,
-                    languageLabel: self.settings.language.shortLabel,
+                    languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
                 if self.settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Tink")) {
@@ -297,7 +303,7 @@ public final class DictationSessionController {
                 DictationHistoryStore.shared.append(
                     text: finalText,
                     engineLabel: self.settings.asrEngine.shortLabel,
-                    languageLabel: self.settings.language.shortLabel,
+                    languageLabel: langWithTone,
                     latencyMs: latencyMs
                 )
                 NSPasteboard.general.clearContents()

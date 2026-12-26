@@ -49,6 +49,8 @@ public struct MultipartFormData {
 /// Shared across Local Whisper and Cloud Multilingual ASR so only one audio graph is ever maintained.
 public final class FastPCMAudioRecorder: @unchecked Sendable {
     public static let targetSampleRate: Double = 16_000
+    /// Hard cap (120s @ 16kHz = ~3.8 MB) so RAM never grows unbounded even on a stuck key.
+    public static let maxBufferedSamples: Int = 16_000 * 120
 
     private let audioQueue = DispatchQueue(label: "com.voiceinput.pcm.audio", qos: .userInteractive)
     private let stateQueue = DispatchQueue(label: "com.voiceinput.pcm.state")
@@ -142,7 +144,9 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                     let slice = UnsafeBufferPointer(start: int16Data, count: count)
                     self.stateQueue.async {
                         guard self.activeSessionID == sessionID, self.isRecording else { return }
-                        self.pcmSamples.append(contentsOf: slice)
+                        if self.pcmSamples.count + count <= Self.maxBufferedSamples {
+                            self.pcmSamples.append(contentsOf: slice)
+                        }
                     }
                 }
             }
@@ -177,7 +181,7 @@ public final class FastPCMAudioRecorder: @unchecked Sendable {
                     guard self.activeSessionID == sessionID else { return [] }
                     self.isRecording = false
                     let copy = self.pcmSamples
-                    self.pcmSamples.removeAll(keepingCapacity: true)
+                    self.pcmSamples.removeAll(keepingCapacity: false)
                     return copy
                 }
 
