@@ -129,12 +129,13 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
     }
 
     public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
-        let samples = await recorder.stop(sessionID: sessionID)
-        guard samples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.15) else {
+        let rawSamples = await recorder.stop(sessionID: sessionID)
+        let samples = FastPCMAudioRecorder.trimSilence(samples: rawSamples)
+        guard samples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.12) else {
             return SpeechRecognitionOutcome(text: "", isFinal: true, timedOut: false)
         }
 
-        let wavData = Self.encodeWAV(
+        let wavData = FastPCMAudioRecorder.encodeWAV(
             samples: samples,
             sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
         )
@@ -220,37 +221,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
     /// Encodes mono 16-bit PCM samples into a standard RIFF WAVE file.
     public static func encodeWAV(samples: [Int16], sampleRate: Int = 16_000) -> Data {
-        let numChannels: UInt16 = 1
-        let bitsPerSample: UInt16 = 16
-        let byteRate = UInt32(sampleRate * Int(numChannels) * Int(bitsPerSample) / 8)
-        let blockAlign = UInt16(numChannels * bitsPerSample / 8)
-        let dataSize = UInt32(samples.count * MemoryLayout<Int16>.size)
-        let riffSize = UInt32(36) + dataSize
-
-        var data = Data(capacity: 44 + Int(dataSize))
-        data.append(contentsOf: [0x52, 0x49, 0x46, 0x46]) // "RIFF"
-        data.appendLittleEndian(riffSize)
-        data.append(contentsOf: [0x57, 0x41, 0x56, 0x45]) // "WAVE"
-        data.append(contentsOf: [0x66, 0x6D, 0x74, 0x20]) // "fmt "
-        data.appendLittleEndian(UInt32(16))               // PCM subchunk size
-        data.appendLittleEndian(UInt16(1))                // PCM format = 1
-        data.appendLittleEndian(numChannels)
-        data.appendLittleEndian(UInt32(sampleRate))
-        data.appendLittleEndian(byteRate)
-        data.appendLittleEndian(blockAlign)
-        data.appendLittleEndian(bitsPerSample)
-        data.append(contentsOf: [0x64, 0x61, 0x74, 0x61]) // "data"
-        data.appendLittleEndian(dataSize)
-
-        samples.withUnsafeBufferPointer { ptr in
-            if let base = ptr.baseAddress {
-                data.append(UnsafeBufferPointer(
-                    start: UnsafeRawPointer(base).assumingMemoryBound(to: UInt8.self),
-                    count: Int(dataSize)
-                ))
-            }
-        }
-        return data
+        FastPCMAudioRecorder.encodeWAV(samples: samples, sampleRate: sampleRate)
     }
 
     public static func buildMultipartBody(
@@ -259,36 +230,17 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         boundary: String,
         languageCode: String? = nil
     ) -> Data {
-        var body = Data()
-        func appendField(_ name: String, _ value: String) {
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(value)\r\n".data(using: .utf8)!)
-        }
-
-        appendField("model", model)
-        appendField("response_format", "json")
+        var form = MultipartFormData(boundary: boundary)
+        form.addField(name: "model", value: model)
+        form.addField(name: "response_format", value: "json")
         if let lang = languageCode, !lang.isEmpty {
-            appendField("language", lang)
+            form.addField(name: "language", value: lang)
         }
-
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
-        body.append(wavData)
-        body.append("\r\n".data(using: .utf8)!)
-        body.append("--\(boundary)--\r\n".data(using: .utf8)!)
-        return body
+        form.addFile(name: "file", filename: "audio.wav", mimeType: "audio/wav", fileData: wavData)
+        return form.finalize()
     }
 }
 
 private struct TranscriptionResponse: Decodable {
     let text: String
-}
-
-private extension Data {
-    mutating func appendLittleEndian<T: FixedWidthInteger>(_ value: T) {
-        var le = value.littleEndian
-        Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
-    }
 }

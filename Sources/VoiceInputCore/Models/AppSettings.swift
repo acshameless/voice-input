@@ -25,6 +25,8 @@ public final class AppSettings {
         public static let asrEngine = "VoiceInput.asrEngine"
         public static let localWhisperModelID = "VoiceInput.localWhisperModelID"
         public static let modelDownloadSource = "VoiceInput.modelDownloadSource"
+        public static let customVocabulary = "VoiceInput.customVocabulary"
+        public static let soundFeedbackEnabled = "VoiceInput.soundFeedbackEnabled"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -119,6 +121,32 @@ public final class AppSettings {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Keys.modelDownloadSource)
+            notifySettingsChanged()
+        }
+    }
+
+    public var customVocabulary: String {
+        get { defaults.string(forKey: Keys.customVocabulary) ?? "" }
+        set {
+            defaults.set(newValue, forKey: Keys.customVocabulary)
+            notifySettingsChanged()
+        }
+    }
+
+    public var customVocabularyTerms: [String] {
+        customVocabulary
+            .components(separatedBy: CharacterSet(charactersIn: ",，\n;；"))
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    public var soundFeedbackEnabled: Bool {
+        get {
+            if defaults.object(forKey: Keys.soundFeedbackEnabled) == nil { return true }
+            return defaults.bool(forKey: Keys.soundFeedbackEnabled)
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.soundFeedbackEnabled)
             notifySettingsChanged()
         }
     }

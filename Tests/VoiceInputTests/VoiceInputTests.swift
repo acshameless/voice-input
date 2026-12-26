@@ -895,4 +895,36 @@ final class VoiceInputTests: XCTestCase {
         settings.modelDownloadSource = .huggingFace
         XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).modelDownloadSource, .huggingFace)
     }
+
+    func testVADSilenceTrimmingAndHistoryStoreAndVocabulary() {
+        // 0.5s leading silence + 0.3s speech tone + 0.5s trailing silence at 16kHz
+        let silence = Array(repeating: Int16(0), count: 8_000)
+        let speech = (0..<4_800).map { Int16(sin(Double($0) * 0.1) * 4000.0) }
+        let combined = silence + speech + silence
+        let trimmed = FastPCMAudioRecorder.trimSilence(samples: combined, sampleRate: 16_000)
+
+        XCTAssertGreaterThan(trimmed.count, speech.count)
+        XCTAssertLessThan(trimmed.count, combined.count)
+
+        // Pure silence trims to empty (prevents Whisper silence hallucinations)
+        XCTAssertTrue(FastPCMAudioRecorder.trimSilence(samples: silence, sampleRate: 16_000).isEmpty)
+
+        // History store append, ordering, delete, clear
+        let history = DictationHistoryStore(defaults: defaults)
+        history.append(text: "第一条", engineLabel: "Local Whisper", languageLabel: "Auto", latencyMs: 240)
+        history.append(text: "第二条", engineLabel: "Qwen3", languageLabel: "中文", latencyMs: 310)
+        XCTAssertEqual(history.records.count, 2)
+        XCTAssertEqual(history.records.first?.text, "第二条")
+        XCTAssertEqual(history.records.first?.latencyMs, 310)
+
+        history.delete(id: history.records[0].id)
+        XCTAssertEqual(history.records.count, 1)
+        history.clearAll()
+        XCTAssertTrue(history.records.isEmpty)
+
+        // Custom vocabulary parsing
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        settings.customVocabulary = "VoiceInput, Qwen3-ASR，ModelScope\nCloudflare"
+        XCTAssertEqual(settings.customVocabularyTerms, ["VoiceInput", "Qwen3-ASR", "ModelScope", "Cloudflare"])
+    }
 }

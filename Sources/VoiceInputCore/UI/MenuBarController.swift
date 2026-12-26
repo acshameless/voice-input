@@ -38,6 +38,8 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private var asrEngineMenuItems: [ASREngine: NSMenuItem] = [:]
     private var hotkeyMenuItems: [PushToTalkKey: NSMenuItem] = [:]
     private let llmEnableItem = NSMenuItem(title: "Enable LLM Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
+    private let recentSubmenu = NSMenu(title: "Recent Dictations")
+    private var historyObserver: NSObjectProtocol?
 
     private var currentStatus: Status = .idle
     private var missingAccessibility = false
@@ -64,10 +66,23 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
                 self?.refreshMenuState()
             }
         }
+        historyObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputHistoryDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.rebuildRecentMenu()
+            }
+        }
+        rebuildRecentMenu()
     }
 
     deinit {
         if let observer = settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = historyObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -169,6 +184,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         llmParent.submenu = llmSubmenu
         menu.addItem(llmParent)
+
+        // Recent Dictations submenu (1-click copy last 5 transcripts)
+        let recentParent = NSMenuItem(title: "Recent Dictations", action: nil, keyEquivalent: "")
+        recentParent.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
+        recentParent.submenu = recentSubmenu
+        menu.addItem(recentParent)
 
         menu.addItem(.separator())
 
@@ -383,6 +404,32 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func handleOpenAbout() {
         onOpenAbout?()
+    }
+
+    private func rebuildRecentMenu() {
+        recentSubmenu.removeAllItems()
+        let recent = Array(DictationHistoryStore.shared.records.prefix(5))
+        if recent.isEmpty {
+            let empty = NSMenuItem(title: "No dictations yet", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            recentSubmenu.addItem(empty)
+            return
+        }
+        for record in recent {
+            let snippet = record.text.count > 42 ? String(record.text.prefix(42)) + "…" : record.text
+            let item = NSMenuItem(title: snippet, action: #selector(handleCopyRecent(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = record.text
+            item.toolTip = "Click to copy (\(record.engineLabel), \(record.latencyMs) ms)"
+            recentSubmenu.addItem(item)
+        }
+    }
+
+    @objc private func handleCopyRecent(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        setNotice("Copied recent dictation to clipboard")
     }
 
     @objc private func handleQuit() {

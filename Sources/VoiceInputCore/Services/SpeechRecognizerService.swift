@@ -208,8 +208,8 @@ public final class SpeechRecognizerService: SpeechRecognizing {
                 "Python", "JSON", "Git", "GitHub", "Docker", "API", "LLM", "macOS", "iOS",
                 "Swift", "SwiftUI", "AppKit", "React", "TypeScript", "JavaScript", "Node",
                 "Claude", "Gemini", "DeepSeek", "OpenAI", "Whisper", "Ollama", "Cloudflare",
-                "Markdown", "VoiceInput", "like", "okay", "Japanese", "Korean", "English"
-            ]
+                "Markdown", "VoiceInput", "Qwen3", "SenseVoice", "ModelScope"
+            ] + AppSettings.shared.customVocabularyTerms
 
             let inputNode = engine.inputNode
             let recordingFormat = inputNode.outputFormat(forBus: 0)

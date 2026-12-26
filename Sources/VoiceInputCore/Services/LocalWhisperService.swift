@@ -78,9 +78,8 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
     }
 
     public func shutdownServer() {
-        serverQueue.async { [weak self] in
-            guard let self = self else { return }
-            self.terminateServerLocked()
+        serverQueue.sync {
+            terminateServerLocked()
         }
     }
 
@@ -121,8 +120,9 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
     }
 
     public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
-        let samples = await recorder.stop(sessionID: sessionID)
-        guard samples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.15) else {
+        let rawSamples = await recorder.stop(sessionID: sessionID)
+        let samples = FastPCMAudioRecorder.trimSilence(samples: rawSamples)
+        guard samples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.12) else {
             return SpeechRecognitionOutcome(text: "", isFinal: true, timedOut: false)
         }
 
@@ -225,34 +225,26 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
             throw LocalWhisperError.runtimeNotInstalled
         }
 
-        let boundary = "VoiceInputLocal-\(UUID().uuidString)"
-        var body = Data()
-        func appendField(_ name: String, _ value: String) {
-            body.append("--\(boundary)\r\n".data(using: .utf8)!)
-            body.append("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".data(using: .utf8)!)
-            body.append("\(value)\r\n".data(using: .utf8)!)
-        }
-        appendField("response_format", "json")
-        appendField("temperature", "0.0")
-        appendField("temperature_inc", "0.2")
-        appendField("translate", "false")
-        appendField("language", languageCode)
-        // IMPORTANT: Never pass an English-containing prompt during `auto` language detection,
-        // otherwise Whisper's language head biases short Chinese clips toward English!
-        // Only supply a clean Simplified Chinese prompt when Chinese is explicitly selected.
+        var form = MultipartFormData()
+        form.addField(name: "response_format", value: "json")
+        form.addField(name: "temperature", value: "0.0")
+        form.addField(name: "temperature_inc", value: "0.2")
+        form.addField(name: "translate", value: "false")
+        form.addField(name: "language", value: languageCode)
+        // Never pass an English-containing prompt during `auto` language detection.
         if languageCode == "zh" {
-            appendField("prompt", "以下是普通话语音输入，请输出简体中文并保留标点符号。")
+            let vocab = settings.customVocabularyTerms.joined(separator: "、")
+            let prompt = vocab.isEmpty
+                ? "以下是普通话语音输入，请输出简体中文并保留标点符号。"
+                : "以下是普通话语音输入，常用词：\(vocab)。"
+            form.addField(name: "prompt", value: prompt)
         }
-        body.append("--\(boundary)\r\n".data(using: .utf8)!)
-        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
-        body.append("Content-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
-        body.append(wavData)
-        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+        form.addFile(name: "file", filename: "audio.wav", mimeType: "audio/wav", fileData: wavData)
 
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        request.httpBody = body
+        request.setValue("multipart/form-data; boundary=\(form.boundary)", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.finalize()
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {

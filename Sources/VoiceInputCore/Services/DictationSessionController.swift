@@ -181,6 +181,7 @@ public final class DictationSessionController {
         guard case .recording(let sessionID, _) = state else { return nil }
 
         // Synchronously transition to .stopping so repeated Fn Up cannot re-enter
+        let stopStartTime = CFAbsoluteTimeGetCurrent()
         state = .stopping(sessionID: sessionID)
         let capturedTargetPID = targetAppPID
         if settings.isUsingNonAppleASR {
@@ -264,6 +265,17 @@ public final class DictationSessionController {
 
             switch injectionResult {
             case .injected:
+                let latencyMs = Int((CFAbsoluteTimeGetCurrent() - stopStartTime) * 1000)
+                DictationHistoryStore.shared.append(
+                    text: finalText,
+                    engineLabel: self.settings.asrEngine.shortLabel,
+                    languageLabel: self.settings.language.shortLabel,
+                    latencyMs: latencyMs
+                )
+                if self.settings.soundFeedbackEnabled, let sound = NSSound(named: NSSound.Name("Tink")) {
+                    sound.volume = 0.22
+                    sound.play()
+                }
                 self.hud.showTemporarySuccess("✓ Inserted")
             case .skippedEmpty, .cancelled:
                 break

@@ -8,6 +8,7 @@ public final class SettingsViewModel: ObservableObject {
     public enum SidebarTab: String, CaseIterable, Identifiable {
         case speech = "Speech Models"
         case llm = "LLM Refinement"
+        case history = "History"
         case general = "General"
 
         public var id: String { rawValue }
@@ -15,6 +16,7 @@ public final class SettingsViewModel: ObservableObject {
             switch self {
             case .speech: return "waveform.and.mic"
             case .llm: return "sparkles"
+            case .history: return "clock.arrow.circlepath"
             case .general: return "slider.horizontal.3"
             }
         }
@@ -76,6 +78,15 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var llmStatusIsError: Bool = false
     @Published public var llmStatusIsSuccess: Bool = false
 
+    // General: Custom vocabulary & Sound feedback
+    @Published public var customVocabulary: String = ""
+    @Published public var soundFeedbackEnabled: Bool = true
+
+    // Dictation History
+    @Published public var historyRecords: [DictationRecord] = []
+    @Published public var historySearch: String = ""
+    @Published public var copiedRecordID: UUID?
+
     // Permissions health
     @Published public var axGranted: Bool = false
     @Published public var micGranted: Bool = false
@@ -84,8 +95,10 @@ public final class SettingsViewModel: ObservableObject {
     private let settings: AppSettings
     private let refiner: LLMRefining
     private let modelManager: LocalASRModelManager
+    private let historyStore: DictationHistoryStore
     private let whisperTester = WhisperTranscriptionService()
     private var settingsObserver: NSObjectProtocol?
+    private var historyObserver: NSObjectProtocol?
 
     public var onSettingsChanged: (() -> Void)?
     public var onSelectHotkey: ((PushToTalkKey) -> Void)?
@@ -96,11 +109,13 @@ public final class SettingsViewModel: ObservableObject {
     public init(
         settings: AppSettings = .shared,
         refiner: LLMRefining = LLMRefiner(),
-        modelManager: LocalASRModelManager = .shared
+        modelManager: LocalASRModelManager = .shared,
+        historyStore: DictationHistoryStore = .shared
     ) {
         self.settings = settings
         self.refiner = refiner
         self.modelManager = modelManager
+        self.historyStore = historyStore
         reloadFromSettings()
         refreshPermissions()
 
@@ -113,10 +128,22 @@ public final class SettingsViewModel: ObservableObject {
                 self?.syncExternalChanges()
             }
         }
+        historyObserver = NotificationCenter.default.addObserver(
+            forName: .voiceInputHistoryDidChange,
+            object: historyStore,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.historyRecords = self?.historyStore.records ?? []
+            }
+        }
     }
 
     deinit {
         if let observer = settingsObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        if let observer = historyObserver {
             NotificationCenter.default.removeObserver(observer)
         }
     }
@@ -154,12 +181,51 @@ public final class SettingsViewModel: ObservableObject {
             expandedCard = isLocalModelInstalled ? .localWhisper : .qwen3
         }
 
-        // LLM
+        // LLM & General
         llmEnabled = settings.llmEnabled
         llmBaseURL = settings.llmBaseURL
         llmPreset = LLMProviderPreset.detect(from: llmBaseURL)
         llmAPIKey = settings.llmAPIKey
         llmModel = settings.llmModel
+        customVocabulary = settings.customVocabulary
+        soundFeedbackEnabled = settings.soundFeedbackEnabled
+        historyRecords = historyStore.records
+    }
+
+    public func saveCustomVocabulary(_ value: String) {
+        customVocabulary = value
+        settings.customVocabulary = value
+    }
+
+    public func setSoundFeedback(_ enabled: Bool) {
+        soundFeedbackEnabled = enabled
+        settings.soundFeedbackEnabled = enabled
+    }
+
+    public var filteredHistory: [DictationRecord] {
+        let q = historySearch.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return historyRecords }
+        return historyRecords.filter { $0.text.localizedCaseInsensitiveContains(q) }
+    }
+
+    public func copyHistoryRecord(_ record: DictationRecord) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(record.text, forType: .string)
+        copiedRecordID = record.id
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            if self?.copiedRecordID == record.id {
+                self?.copiedRecordID = nil
+            }
+        }
+    }
+
+    public func deleteHistoryRecord(_ id: UUID) {
+        historyStore.delete(id: id)
+    }
+
+    public func clearHistory() {
+        historyStore.clearAll()
     }
 
     public func syncExternalChanges() {
@@ -689,6 +755,8 @@ public struct AtelierSettingsRootView: View {
                     speechModelsView
                 case .llm:
                     llmRefinementView
+                case .history:
+                    historyView
                 case .general:
                     generalSettingsView
                 }
@@ -1166,7 +1234,110 @@ public struct AtelierSettingsRootView: View {
         }
     }
 
-    // MARK: - Tab 3: General & Permissions
+    // MARK: - Tab 3: Dictation History
+
+    private var historyView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Dictation History")
+                        .font(.system(size: 22, weight: .bold, design: .serif))
+                    Text("Last 50 transcripts saved locally for 1-click re-copy and latency inspection.")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                if !vm.historyRecords.isEmpty {
+                    Button("Clear All", role: .destructive) {
+                        vm.clearHistory()
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .foregroundColor(.secondary)
+                TextField("Search transcripts…", text: $vm.historySearch)
+                    .textFieldStyle(.plain)
+                if !vm.historySearch.isEmpty {
+                    Button { vm.historySearch = "" } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(RoundedRectangle(cornerRadius: 8).fill(cardSurface))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(cardBorder, lineWidth: 1))
+
+            if vm.filteredHistory.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "waveform.and.mic")
+                        .font(.system(size: 28))
+                        .foregroundColor(goldAccent.opacity(0.7))
+                    Text(vm.historyRecords.isEmpty ? "No dictations recorded yet" : "No matching transcripts")
+                        .font(.system(size: 13.5, weight: .medium))
+                    Text("Hold \(vm.hotkey.shortLabel) anywhere on macOS to dictate.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 48)
+                .background(RoundedRectangle(cornerRadius: 12).fill(cardSurface))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(cardBorder, lineWidth: 1))
+            } else {
+                LazyVStack(spacing: 8) {
+                    ForEach(vm.filteredHistory) { record in
+                        HStack(alignment: .top, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(record.text)
+                                    .font(.system(size: 13))
+                                    .textSelection(.enabled)
+                                HStack(spacing: 8) {
+                                    Text(record.timestamp, style: .time)
+                                    Text("•")
+                                    Text(record.engineLabel)
+                                    Text("•")
+                                    Text(record.languageLabel)
+                                    Text("•")
+                                    Text("\(record.latencyMs) ms")
+                                        .foregroundColor(goldAccent)
+                                }
+                                .font(.system(size: 10.5))
+                                .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            HStack(spacing: 4) {
+                                Button {
+                                    vm.copyHistoryRecord(record)
+                                } label: {
+                                    Image(systemName: vm.copiedRecordID == record.id ? "checkmark" : "doc.on.doc")
+                                        .foregroundColor(vm.copiedRecordID == record.id ? statusGreen : .primary)
+                                }
+                                .controlSize(.small)
+                                .help("Copy to clipboard")
+
+                                Button {
+                                    vm.deleteHistoryRecord(record.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                }
+                                .controlSize(.small)
+                                .help("Delete entry")
+                            }
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(cardSurface))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(cardBorder, lineWidth: 1))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Tab 4: General & Permissions
 
     private var generalSettingsView: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -1213,6 +1384,46 @@ public struct AtelierSettingsRootView: View {
                         .buttonStyle(.plain)
                     }
                 }
+            }
+            .padding(16)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardSurface))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(cardBorder, lineWidth: 1))
+
+            // Custom Vocabulary & Sound Feedback
+            VStack(alignment: .leading, spacing: 12) {
+                Text("PERSONAL VOCABULARY & FEEDBACK")
+                    .font(.system(size: 10, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundColor(goldAccent)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Custom Vocabulary (comma-separated names, brands, or tech terms)")
+                        .font(.system(size: 12, weight: .medium))
+                    TextField("e.g. VoiceInput, Cloudflare, Qwen3-ASR, DeepSeek, ModelScope", text: Binding(
+                        get: { vm.customVocabulary },
+                        set: { vm.saveCustomVocabulary($0) }
+                    ))
+                    .textFieldStyle(.roundedBorder)
+                    Text("Automatically boosts recognition accuracy across Apple Speech, Local Whisper, and LLM Refinement.")
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                }
+
+                Divider()
+
+                Toggle(isOn: Binding(
+                    get: { vm.soundFeedbackEnabled },
+                    set: { vm.setSoundFeedback($0) }
+                )) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Subtle Completion Sound")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Text("Plays a quiet confirmation tick after text is inserted.")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
             }
             .padding(16)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(cardSurface))

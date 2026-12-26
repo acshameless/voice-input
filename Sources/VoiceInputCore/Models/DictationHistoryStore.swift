@@ -1,0 +1,99 @@
+import Foundation
+
+public struct DictationRecord: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let timestamp: Date
+    public let text: String
+    public let engineLabel: String
+    public let languageLabel: String
+    public let latencyMs: Int
+
+    public init(
+        id: UUID = UUID(),
+        timestamp: Date = Date(),
+        text: String,
+        engineLabel: String,
+        languageLabel: String,
+        latencyMs: Int
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.text = text
+        self.engineLabel = engineLabel
+        self.languageLabel = languageLabel
+        self.latencyMs = latencyMs
+    }
+}
+
+public extension Notification.Name {
+    static let voiceInputHistoryDidChange = Notification.Name("VoiceInput.historyDidChange")
+}
+
+/// Lightweight persisted store of the last 50 dictations for 1-click re-copy and latency inspection.
+public final class DictationHistoryStore: @unchecked Sendable {
+    public static let shared = DictationHistoryStore()
+    public static let maxRecords = 50
+
+    private let lock = NSLock()
+    private let defaults: UserDefaults
+    private let storageKey = "VoiceInput.dictationHistory"
+    private var cache: [DictationRecord]
+
+    public init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: storageKey),
+           let decoded = try? JSONDecoder().decode([DictationRecord].self, from: data) {
+            self.cache = decoded
+        } else {
+            self.cache = []
+        }
+    }
+
+    public var records: [DictationRecord] {
+        lock.lock()
+        defer { lock.unlock() }
+        return cache
+    }
+
+    public func append(text: String, engineLabel: String, languageLabel: String, latencyMs: Int) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        let record = DictationRecord(
+            text: trimmed,
+            engineLabel: engineLabel,
+            languageLabel: languageLabel,
+            latencyMs: max(0, latencyMs)
+        )
+        lock.lock()
+        cache.insert(record, at: 0)
+        if cache.count > Self.maxRecords {
+            cache = Array(cache.prefix(Self.maxRecords))
+        }
+        persistLocked()
+        lock.unlock()
+        NotificationCenter.default.post(name: .voiceInputHistoryDidChange, object: self)
+    }
+
+    public func delete(id: UUID) {
+        lock.lock()
+        cache.removeAll(where: { $0.id == id })
+        persistLocked()
+        lock.unlock()
+        NotificationCenter.default.post(name: .voiceInputHistoryDidChange, object: self)
+    }
+
+    public func clearAll() {
+        lock.lock()
+        cache.removeAll()
+        persistLocked()
+        lock.unlock()
+        NotificationCenter.default.post(name: .voiceInputHistoryDidChange, object: self)
+    }
+
+    private func persistLocked() {
+        if let data = try? JSONEncoder().encode(cache) {
+            defaults.set(data, forKey: storageKey)
+        }
+    }
+}

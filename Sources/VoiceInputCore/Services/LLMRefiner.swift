@@ -277,10 +277,15 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             throw LLMRefinerError.missingModel
         }
 
+        let customTerms = AppSettings.shared.customVocabularyTerms
+        let effectivePrompt = customTerms.isEmpty
+            ? Self.systemPrompt
+            : Self.systemPrompt + "\nPreferred custom vocabulary / exact spelling: " + customTerms.joined(separator: ", ")
+
         let payload = ChatCompletionRequest(
             model: trimmedModel,
             messages: [
-                .init(role: "system", content: Self.systemPrompt),
+                .init(role: "system", content: effectivePrompt),
                 .init(role: "user", content: userContent)
             ],
             temperature: 0.0

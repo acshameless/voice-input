@@ -30,8 +30,9 @@ public final class CompositeSpeechRecognizer: SpeechRecognizing {
     ) {
         self.settings = settings
         self.appleSpeech = appleSpeech
-        self.localWhisper = localWhisper ?? LocalWhisperService(settings: settings)
-        self.whisperASR = whisperASR ?? WhisperTranscriptionService(settings: settings)
+        let sharedRecorder = FastPCMAudioRecorder()
+        self.localWhisper = localWhisper ?? LocalWhisperService(settings: settings, recorder: sharedRecorder)
+        self.whisperASR = whisperASR ?? WhisperTranscriptionService(settings: settings, recorder: sharedRecorder)
         bindInnerCallbacks()
     }
 
