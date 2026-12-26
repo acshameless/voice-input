@@ -37,7 +37,14 @@ public enum LLMRefinerError: LocalizedError, Equatable {
 
 public protocol LLMRefining: Sendable {
     func refine(text: String, configuration: LLMConfiguration) async throws -> String
+    func executeVoiceCommand(instruction: String, selectedText: String, configuration: LLMConfiguration) async throws -> String
     func testConnection(configuration: LLMConfiguration) async throws -> String
+}
+
+public extension LLMRefining {
+    func executeVoiceCommand(instruction: String, selectedText: String, configuration: LLMConfiguration) async throws -> String {
+        try await refine(text: "\(instruction)\n\n\(selectedText)", configuration: configuration)
+    }
 }
 
 /// URLSession delegate that blocks unsafe redirects (scheme downgrade or cross-origin redirects).
@@ -250,6 +257,34 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         )
     }
 
+    public static let commandSystemPrompt = """
+    You are a precise text-editing assistant invoked via Voice Command Mode.
+    The user has highlighted a piece of text and spoken an editing instruction (such as translate, summarize, polish, fix grammar, make more formal, or explain).
+    Apply the user's instruction accurately to the selected text.
+    Output ONLY the resulting transformed text with no explanations, quotes, preambles, or markdown fences unless the user explicitly asked for code.
+    """
+
+    public func executeVoiceCommand(
+        instruction: String,
+        selectedText: String,
+        configuration: LLMConfiguration
+    ) async throws -> String {
+        let userContent = """
+        Instruction: \(instruction.trimmingCharacters(in: .whitespacesAndNewlines))
+
+        Selected Text:
+        \(selectedText)
+        """
+        return try await sendChatCompletion(
+            userContent: userContent,
+            baseURL: configuration.baseURL,
+            apiKey: configuration.apiKey,
+            model: configuration.model,
+            systemPromptOverride: Self.commandSystemPrompt,
+            maxTokensOverride: max(256, selectedText.count * 4)
+        )
+    }
+
     public func testConnection(configuration: LLMConfiguration) async throws -> String {
         try await testConnection(
             baseURL: configuration.baseURL,
@@ -337,7 +372,9 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
         userContent: String,
         baseURL: String,
         apiKey: String,
-        model: String
+        model: String,
+        systemPromptOverride: String? = nil,
+        maxTokensOverride: Int? = nil
     ) async throws -> String {
         let url = try Self.validatedEndpointURL(baseURL: baseURL)
 
@@ -351,8 +388,8 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
             throw LLMRefinerError.missingModel
         }
 
-        var effectivePrompt = Self.systemPrompt
-        if AppSettings.shared.sendVoiceProfileToLLM {
+        var effectivePrompt = systemPromptOverride ?? Self.systemPrompt
+        if systemPromptOverride == nil && AppSettings.shared.sendVoiceProfileToLLM {
             let customTerms = Array(Set(AppSettings.shared.customVocabularyTerms + PersonalVoiceProfileStore.shared.topLearnedTerms(limit: 15))).sorted()
             if let accentHint = PersonalVoiceProfileStore.shared.accent.promptHint {
                 effectivePrompt += "\nSpeaker accent/dialect context: " + accentHint
@@ -368,8 +405,8 @@ public final class LLMRefiner: LLMRefining, @unchecked Sendable {
                 .init(role: "system", content: effectivePrompt),
                 .init(role: "user", content: userContent)
             ],
-            temperature: 0.0,
-            maxTokens: max(96, userContent.count * 3)
+            temperature: systemPromptOverride == nil ? 0.0 : 0.2,
+            maxTokens: maxTokensOverride ?? max(96, userContent.count * 3)
         )
 
         var request = URLRequest(url: url)

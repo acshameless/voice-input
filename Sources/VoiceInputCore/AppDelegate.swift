@@ -111,6 +111,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.sessionController.handleUserEscapeCancel()
         }
 
+        fnMonitor.onTabPressed = { [weak self] in
+            self?.sessionController.handleTabToggleCommandMode()
+        }
+
         fnMonitor.onTapStatusChanged = { [weak self] active in
             guard let self = self else { return }
             if !active {
@@ -137,6 +141,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menuBar.onOpenASRSettings = { [weak self] in
             self?.openSettings(pane: .speech)
+        }
+
+        menuBar.onOpenInbox = { [weak self] in
+            self?.openSettings(pane: .history)
         }
 
         // Engine, language, and LLM toggles broadcast `.voiceInputSettingsDidChange`,

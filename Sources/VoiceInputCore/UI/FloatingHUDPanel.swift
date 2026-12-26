@@ -191,6 +191,17 @@ public final class FloatingHUDPanel: HUDPresenting {
         }
     }
 
+    public func showCommandMode(selectedCharCount: Int) {
+        recordingTimerTask?.cancel()
+        recordingTimerTask = nil
+        setStatusDot(color: NSColor.systemPurple, pulsing: true)
+        waveformView.setMode(.recording)
+        let label = "✦ 指令模式 (已选 \(selectedCharCount) 字) · 请说出改写指令"
+        textLabel.stringValue = label
+        textLabel.textColor = AtelierTheme.goldBright
+        animateWidthIfNeeded(for: label)
+    }
+
     public func showRefining() {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil

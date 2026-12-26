@@ -87,7 +87,8 @@ public final class LLMSettingsWindowController: NSWindowController {
     public enum Pane: Int {
         case speech = 0
         case llm = 1
-        case general = 2
+        case history = 2
+        case general = 3
     }
 
     public var onSettingsSaved: (() -> Void)? {
@@ -113,7 +114,7 @@ public final class LLMSettingsWindowController: NSWindowController {
         let hostingController = NSHostingController(rootView: AtelierSettingsRootView(vm: vm))
 
         let window = EditableSettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 780, height: 576),
+            contentRect: NSRect(x: 0, y: 0, width: 820, height: 616),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -140,6 +141,7 @@ public final class LLMSettingsWindowController: NSWindowController {
         switch pane {
         case .speech: viewModel.selectedTab = .speech
         case .llm: viewModel.selectedTab = .llm
+        case .history: viewModel.selectedTab = .history
         case .general: viewModel.selectedTab = .general
         }
         window?.center()

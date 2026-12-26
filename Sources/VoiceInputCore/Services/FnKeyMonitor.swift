@@ -143,6 +143,7 @@ public final class FnKeyMonitor {
     public var onFnUp: (() -> Void)?
     public var onFnCancel: (() -> Void)?
     public var onEscapePressed: (() -> Void)?
+    public var onTabPressed: (() -> Void)?
     public var onTapStatusChanged: ((Bool) -> Void)?
 
     private var eventTap: CFMachPort?
@@ -287,6 +288,14 @@ public final class FnKeyMonitor {
                 DispatchQueue.main.async { [weak self] in
                     self?.onEscapePressed?()
                 }
+            }
+            // Feature #5 (Option C): Pressing Tab while recording toggles Voice Command Mode
+            // without cancelling recording or typing a tab into the target app.
+            if !isSynthetic && keyCode == Int64(kVK_Tab) && (stateMachine.isFnDown || stateMachine.isToggleLocked) {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onTabPressed?()
+                }
+                return nil
             }
             action = stateMachine.handleKeyDown(isSynthetic: isSynthetic)
         case .flagsChanged:

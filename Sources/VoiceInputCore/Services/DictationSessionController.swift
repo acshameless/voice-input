@@ -7,10 +7,15 @@ public protocol HUDPresenting: AnyObject {
     func showRecording(placeholder: String)
     func updateAudioLevel(_ normalizedRMS: Double)
     func updateTranscript(_ text: String)
+    func showCommandMode(selectedCharCount: Int)
     func showRefining()
     func showTemporarySuccess(_ message: String)
     func showTemporaryNotice(_ message: String)
     func hide(completion: (() -> Void)?)
+}
+
+public extension HUDPresenting {
+    func showCommandMode(selectedCharCount: Int) {}
 }
 
 @MainActor
@@ -18,10 +23,12 @@ public protocol FocusTracking: AnyObject {
     var onFrontmostAppChanged: ((pid_t?) -> Void)? { get set }
     func currentFrontmostAppPID() -> pid_t?
     func hasEditableTextInputFocus() -> Bool
+    func readSelectedText() -> String?
 }
 
 public extension FocusTracking {
     func hasEditableTextInputFocus() -> Bool { true }
+    func readSelectedText() -> String? { nil }
 }
 
 @MainActor
@@ -101,6 +108,25 @@ public final class WorkspaceFocusTracker: FocusTracking {
 
         return true
     }
+
+    /// Reads the currently highlighted text in the focused application via Accessibility API
+    /// (zero clipboard side effects) to power Feature #5 Voice Command Mode.
+    public func readSelectedText() -> String? {
+        let systemWide = AXUIElementCreateSystemWide()
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(systemWide, kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let focusedRef = focusedRef else {
+            return nil
+        }
+        let element = focusedRef as! AXUIElement
+        var selectedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXSelectedTextAttribute as CFString, &selectedRef) == .success,
+              let text = selectedRef as? String else {
+            return nil
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.count >= 2 ? trimmed : nil
+    }
 }
 
 /// Coordinates concurrent dictation sessions with strict per-session focus binding (including A->B->A),
@@ -124,6 +150,8 @@ public final class DictationSessionController {
         let sessionID: UInt64
         let targetAppPID: pid_t
         let language: RecognitionLanguage
+        var selectedText: String? = nil
+        var isCommandMode: Bool = false
         var focusChanged: Bool = false
         var peakRMS: Double = 0.0
         var stage: SessionStage = .recording
@@ -225,6 +253,29 @@ public final class DictationSessionController {
         startNewSession(handsFreeLocked: true)
     }
 
+    /// Feature #5 (Option C): Press Tab during recording to toggle Voice Command Mode on selected text.
+    public func handleTabToggleCommandMode() {
+        guard let sessionID = activeRecordingID,
+              var session = inFlightSessions[sessionID] else { return }
+
+        if session.selectedText == nil {
+            session.selectedText = focusTracker.readSelectedText()
+        }
+        guard let selected = session.selectedText, !selected.isEmpty else {
+            hud.updateTranscript("未检测到选中文本 · 继续普通听写")
+            return
+        }
+
+        session.isCommandMode.toggle()
+        inFlightSessions[sessionID] = session
+
+        if session.isCommandMode {
+            hud.showCommandMode(selectedCharCount: selected.count)
+        } else {
+            hud.updateTranscript("已切回普通听写模式…")
+        }
+    }
+
     private func startNewSession(handsFreeLocked: Bool) {
         // Allow starting a brand-new recording even while prior session(s) are still transcribing or refining!
         guard activeRecordingID == nil else { return }
@@ -237,6 +288,7 @@ public final class DictationSessionController {
         }
 
         let language = settings.language
+        let selectedText = focusTracker.readSelectedText()
 
         do {
             let sessionID = try speechService.startRecording(language: language)
@@ -244,6 +296,7 @@ public final class DictationSessionController {
                 sessionID: sessionID,
                 targetAppPID: frontmostPID,
                 language: language,
+                selectedText: selectedText,
                 stage: .recording
             )
             activeRecordingID = sessionID
@@ -251,7 +304,11 @@ public final class DictationSessionController {
             refreshDerivedState()
             let placeholder: String
             if handsFreeLocked {
-                placeholder = "🔒 连续口述中 · 再按一次结束"
+                placeholder = selectedText != nil
+                    ? "🔒 连续口述 · 按 Tab 切指令改写"
+                    : "🔒 连续口述中 · 再按一次结束"
+            } else if selectedText != nil {
+                placeholder = "Listening… · 按 Tab 切为指令改写"
             } else if inFlightSessions.count > 1 {
                 placeholder = "Listening… (并行 \(inFlightSessions.count - 1))"
             } else {
@@ -310,7 +367,42 @@ public final class DictationSessionController {
             }
 
             var finalText = rawText
-            if self.settings.shouldUseLLM {
+            let isCommandMode = self.inFlightSessions[sessionID]?.isCommandMode ?? false
+            let selectedForCommand = self.inFlightSessions[sessionID]?.selectedText
+
+            if isCommandMode, let selected = selectedForCommand, !selected.isEmpty {
+                guard self.settings.isLLMConfigured else {
+                    self.onStatusMessage?("指令模式需先配置 AI 大模型 API")
+                    if self.activeRecordingID == nil {
+                        self.hud.showTemporaryNotice("请先在设置 → AI 精修配置大模型 API")
+                    }
+                    self.removeSession(sessionID)
+                    return
+                }
+                self.inFlightSessions[sessionID]?.stage = .refining
+                self.refreshDerivedState()
+                if self.activeRecordingID == nil {
+                    self.hud.showRefining()
+                }
+                let config = self.settings.llmConfiguration
+                do {
+                    finalText = try await self.llmRefiner.executeVoiceCommand(
+                        instruction: rawText,
+                        selectedText: selected,
+                        configuration: config
+                    )
+                } catch {
+                    guard !Task.isCancelled, self.inFlightSessions[sessionID] != nil else { return }
+                    NSLog("VoiceInput Voice Command failed: \(error.localizedDescription)")
+                    self.onStatusMessage?("指令执行失败：\(error.localizedDescription)")
+                    if self.activeRecordingID == nil {
+                        self.hud.showTemporaryNotice("指令执行失败")
+                    }
+                    self.removeSession(sessionID)
+                    return
+                }
+                guard !Task.isCancelled, self.inFlightSessions[sessionID] != nil else { return }
+            } else if self.settings.shouldUseLLM {
                 self.inFlightSessions[sessionID]?.stage = .refining
                 self.refreshDerivedState()
                 if self.activeRecordingID == nil {
@@ -337,9 +429,11 @@ public final class DictationSessionController {
                 }
             }
 
-            // Apply zero-latency local phonetic term fixer + smart punctuation (tone/pause/rhythm)
-            finalText = LLMRefiner.applyInstantTermCorrections(finalText)
-            finalText = SmartPunctuator.punctuate(finalText)
+            // Apply zero-latency local phonetic term fixer + smart punctuation for normal dictation
+            if !isCommandMode {
+                finalText = LLMRefiner.applyInstantTermCorrections(finalText)
+                finalText = SmartPunctuator.punctuate(finalText)
+            }
             let peakRMS = self.inFlightSessions[sessionID]?.peakRMS ?? 0.0
             let sessionLang = self.inFlightSessions[sessionID]?.language ?? self.settings.language
             let tone = DetectedTone.infer(text: finalText, peakRMS: peakRMS)
@@ -431,7 +525,7 @@ public final class DictationSessionController {
             if self.activeRecordingID == nil {
                 self.hud.hide(completion: nil)
             }
-            let shouldAutoEnter = AppProfileRuleEngine.shouldAutoPressEnter(
+            let shouldAutoEnter = !isCommandMode && AppProfileRuleEngine.shouldAutoPressEnter(
                 globalAutoEnter: self.settings.autoPressEnter,
                 smartProfilesEnabled: self.settings.smartAppProfilesEnabled,
                 category: targetAppInfo.category

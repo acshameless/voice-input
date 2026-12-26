@@ -6,33 +6,48 @@ import SwiftUI
 @MainActor
 public final class SettingsViewModel: ObservableObject {
     public enum SidebarTab: String, CaseIterable, Identifiable {
-        case speech = "Speech Models"
-        case llm = "LLM Refinement"
-        case history = "History"
-        case general = "General"
+        case speech = "Voice Engine"
+        case llm = "AI & Commands"
+        case history = "Inbox"
+        case general = "Preferences"
 
         public var id: String { rawValue }
         public var icon: String {
             switch self {
             case .speech: return "waveform.and.mic"
             case .llm: return "sparkles"
-            case .history: return "clock.arrow.circlepath"
+            case .history: return "tray.full"
             case .general: return "slider.horizontal.3"
             }
         }
     }
 
-    /// The strictly curated Top 3 benchmark multilingual ASR cards.
-    public enum TopASRCard: Int, CaseIterable, Identifiable {
-        case qwen3 = 0        // #1 Benchmark: Alibaba DashScope Qwen3-ASR (ZH/EN/JA/KO code-switching)
-        case localWhisper = 1 // #2 Local On-Device: Whisper Large v3 Turbo Q5 (Metal Flash-Attn)
-        case fastCloud = 2    // #3 Ultra-Fast Cloud: SiliconFlow SenseVoiceSmall / Groq Whisper Turbo
+    /// Clean 3-category voice engine classification: On-Device, Cloud API, or LAN Node.
+    public enum EngineCategory: Int, CaseIterable, Identifiable {
+        case onDevice = 0
+        case cloudAPI = 1
+        case lanNode = 2
 
         public var id: Int { rawValue }
+        public var title: String {
+            switch self {
+            case .onDevice: return "On-Device"
+            case .cloudAPI: return "Cloud API"
+            case .lanNode: return "LAN Node"
+            }
+        }
+        public var subtitle: String {
+            switch self {
+            case .onDevice: return "本机离线"
+            case .cloudAPI: return "云端引擎"
+            case .lanNode: return "局域网节点"
+            }
+        }
     }
 
     @Published public var selectedTab: SidebarTab = .speech
-    @Published public var expandedCard: TopASRCard = .qwen3
+    @Published public var selectedEngineCategory: EngineCategory = .onDevice
+    @Published public var preferencesSegment: Int = 0 // 0 = Trigger & Audio, 1 = Voice Profile, 2 = Permissions
 
     // Shared settings state
     @Published public var activeEngine: ASREngine = .appleSpeech
@@ -48,17 +63,18 @@ public final class SettingsViewModel: ObservableObject {
     @Published public var downloadProgress: Double = 0
     @Published public var downloadStatusText: String = ""
 
-    // Card #1: Qwen3-ASR (DashScope) fields
-    @Published public var qwenAPIKey: String = ""
-    @Published public var qwenModel: String = "qwen3-asr-flash"
-    @Published public var showQwenKey: Bool = false
+    // Unified Cloud API fields (Qwen3-ASR / SiliconFlow / Groq / OpenAI / Custom)
+    @Published public var cloudPreset: ASRProviderPreset = .dashScope
+    @Published public var cloudBaseURL: String = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+    @Published public var cloudAPIKey: String = ""
+    @Published public var cloudModel: String = "qwen3-asr-flash"
+    @Published public var showCloudKey: Bool = false
 
-    // Card #3: Ultra-Fast Cloud ASR fields (SiliconFlow / Groq / OpenAI / Custom)
-    @Published public var fastCloudPreset: ASRProviderPreset = .siliconFlow
-    @Published public var fastCloudBaseURL: String = "https://api.siliconflow.cn/v1"
-    @Published public var fastCloudAPIKey: String = ""
-    @Published public var fastCloudModel: String = "FunAudioLLM/SenseVoiceSmall"
-    @Published public var showFastCloudKey: Bool = false
+    // Dedicated LAN Node fields (local/RFC1918 OpenAI-compatible Whisper server)
+    @Published public var lanBaseURL: String = "http://192.168.1.50:8080/v1"
+    @Published public var lanAPIKey: String = "lan"
+    @Published public var lanModel: String = "whisper-1"
+    @Published public var showLANKey: Bool = false
 
     // Speech status banner
     @Published public var isTestingASR: Bool = false
@@ -196,27 +212,26 @@ public final class SettingsViewModel: ObservableObject {
         isLocalModelInstalled = modelManager.isInstalled(featuredLocalModel)
         isDownloadingModel = modelManager.isDownloading(featuredLocalModel.id)
 
-        // Hydrate Qwen3-ASR vs FastCloud fields from saved Cloud ASR config
+        // Hydrate Cloud API vs LAN Node fields from saved ASR config
         let savedASRURL = settings.asrBaseURL
         let savedPreset = ASRProviderPreset.detect(from: savedASRURL)
-        if savedPreset == .dashScope {
-            qwenAPIKey = settings.asrAPIKey
-            qwenModel = settings.asrModel.isEmpty ? "qwen3-asr-flash" : settings.asrModel
+        if savedPreset == .localWhisper {
+            lanBaseURL = savedASRURL
+            lanAPIKey = settings.asrAPIKey.isEmpty ? "lan" : settings.asrAPIKey
+            lanModel = settings.asrModel.isEmpty ? "whisper-1" : settings.asrModel
         } else {
-            fastCloudPreset = (savedPreset == .dashScope) ? .siliconFlow : savedPreset
-            fastCloudBaseURL = savedASRURL
-            fastCloudAPIKey = settings.asrAPIKey
-            fastCloudModel = settings.asrModel
+            cloudPreset = savedPreset
+            cloudBaseURL = savedASRURL
+            cloudAPIKey = settings.asrAPIKey
+            cloudModel = settings.asrModel
         }
 
-        // Default expanded card reflects currently active engine
+        // Default engine category reflects currently active engine
         switch activeEngine {
-        case .localWhisper:
-            expandedCard = .localWhisper
+        case .localWhisper, .appleSpeech:
+            selectedEngineCategory = .onDevice
         case .whisperAPI:
-            expandedCard = (savedPreset == .dashScope) ? .qwen3 : .fastCloud
-        case .appleSpeech:
-            expandedCard = isLocalModelInstalled ? .localWhisper : .qwen3
+            selectedEngineCategory = (savedPreset == .localWhisper) ? .lanNode : .cloudAPI
         }
 
         // LLM & General
@@ -305,10 +320,9 @@ public final class SettingsViewModel: ObservableObject {
     }
 
     public func selectLANNode(_ node: DiscoveredLANNode) {
-        fastCloudPreset = .localWhisper
-        fastCloudBaseURL = node.baseURL
-        if fastCloudAPIKey.isEmpty { fastCloudAPIKey = "lan" }
-        fastCloudModel = "whisper-1"
+        lanBaseURL = node.baseURL
+        if lanAPIKey.isEmpty { lanAPIKey = "lan" }
+        if lanModel.isEmpty { lanModel = "whisper-1" }
         setASRStatus("Selected LAN node \(node.name) (\(node.baseURL))", isSuccess: true)
     }
 
@@ -405,23 +419,25 @@ public final class SettingsViewModel: ObservableObject {
             if preset == .dashScope { return "Qwen3" }
             if preset == .siliconFlow { return "SenseVoice" }
             if preset == .groq { return "Groq" }
+            if preset == .localWhisper { return "LAN Node" }
             return "Cloud"
         }
     }
 
-    public func isCardActive(_ card: TopASRCard) -> Bool {
-        switch card {
-        case .qwen3:
-            return activeEngine == .whisperAPI &&
-                settings.isWhisperASRConfigured &&
-                ASRProviderPreset.detect(from: settings.asrBaseURL) == .dashScope
-        case .localWhisper:
-            return activeEngine == .localWhisper && isLocalModelInstalled && runtimeAvailable
-        case .fastCloud:
-            return activeEngine == .whisperAPI &&
-                settings.isWhisperASRConfigured &&
-                ASRProviderPreset.detect(from: settings.asrBaseURL) != .dashScope
-        }
+    public var isCloudAPIActive: Bool {
+        activeEngine == .whisperAPI &&
+            settings.isWhisperASRConfigured &&
+            ASRProviderPreset.detect(from: settings.asrBaseURL) != .localWhisper
+    }
+
+    public var isLANNodeActive: Bool {
+        activeEngine == .whisperAPI &&
+            settings.isWhisperASRConfigured &&
+            ASRProviderPreset.detect(from: settings.asrBaseURL) == .localWhisper
+    }
+
+    public var isLocalWhisperActive: Bool {
+        activeEngine == .localWhisper && isLocalModelInstalled && runtimeAvailable
     }
 
     // MARK: - Actions: Language & Hotkey
@@ -452,32 +468,68 @@ public final class SettingsViewModel: ObservableObject {
         onSettingsChanged?()
     }
 
-    // MARK: - Actions: Card #1 Qwen3-ASR
+    // MARK: - Actions: Cloud API & LAN Node
 
-    public func testQwenASR() {
+    public func selectCloudPreset(_ preset: ASRProviderPreset) {
+        cloudPreset = preset
+        if let url = preset.baseURL {
+            cloudBaseURL = url
+        }
+        cloudModel = preset.suggestedModels.first ?? AppSettings.defaultASRModel
+        asrStatusMessage = ""
+    }
+
+    public func testCloudASR() {
         let config = ASRConfiguration(
-            baseURL: ASRProviderPreset.dashScope.baseURL ?? "https://dashscope.aliyuncs.com/compatible-mode/v1",
-            apiKey: qwenAPIKey,
-            model: qwenModel
+            baseURL: cloudBaseURL,
+            apiKey: cloudAPIKey,
+            model: cloudModel
         )
         runASRTest(config: config)
     }
 
-    public func saveAndActivateQwenASR() {
-        let key = qwenAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+    public func saveAndActivateCloudASR() {
+        let key = cloudAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else {
-            setASRStatus("Please paste your Alibaba DashScope API Key.", isError: true)
+            setASRStatus("Please paste your API Key.", isError: true)
             return
         }
         do {
             try settings.saveASRConfiguration(
                 engine: .whisperAPI,
-                baseURL: ASRProviderPreset.dashScope.baseURL ?? "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                baseURL: cloudBaseURL,
                 apiKey: key,
-                model: qwenModel
+                model: cloudModel
             )
             activeEngine = .whisperAPI
-            setASRStatus("Qwen3-ASR (\(qwenModel)) is now active!", isSuccess: true)
+            setASRStatus("Cloud ASR (\(cloudModel)) is now active!", isSuccess: true)
+            onSettingsChanged?()
+        } catch {
+            setASRStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    public func testLANASR() {
+        let key = lanAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lan" : lanAPIKey
+        let config = ASRConfiguration(
+            baseURL: lanBaseURL,
+            apiKey: key,
+            model: lanModel
+        )
+        runASRTest(config: config)
+    }
+
+    public func saveAndActivateLANASR() {
+        let key = lanAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "lan" : lanAPIKey
+        do {
+            try settings.saveASRConfiguration(
+                engine: .whisperAPI,
+                baseURL: lanBaseURL,
+                apiKey: key,
+                model: lanModel
+            )
+            activeEngine = .whisperAPI
+            setASRStatus("LAN Node (\(lanBaseURL)) is now active!", isSuccess: true)
             onSettingsChanged?()
         } catch {
             setASRStatus(error.localizedDescription, isError: true)
@@ -583,50 +635,6 @@ public final class SettingsViewModel: ObservableObject {
                 activeEngine = .appleSpeech
             }
             setASRStatus("Removed local Whisper model.")
-            onSettingsChanged?()
-        } catch {
-            setASRStatus(error.localizedDescription, isError: true)
-        }
-    }
-
-    // MARK: - Actions: Card #3 Fast Cloud ASR
-
-    public func selectFastCloudPreset(_ preset: ASRProviderPreset) {
-        fastCloudPreset = preset
-        if let url = preset.baseURL {
-            fastCloudBaseURL = url
-        }
-        fastCloudModel = preset.suggestedModels.first ?? AppSettings.defaultASRModel
-        if preset == .localWhisper && fastCloudAPIKey.isEmpty {
-            fastCloudAPIKey = "local"
-        }
-        asrStatusMessage = ""
-    }
-
-    public func testFastCloudASR() {
-        let config = ASRConfiguration(
-            baseURL: fastCloudBaseURL,
-            apiKey: fastCloudAPIKey,
-            model: fastCloudModel
-        )
-        runASRTest(config: config)
-    }
-
-    public func saveAndActivateFastCloudASR() {
-        let key = fastCloudAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else {
-            setASRStatus("Please paste your API Key.", isError: true)
-            return
-        }
-        do {
-            try settings.saveASRConfiguration(
-                engine: .whisperAPI,
-                baseURL: fastCloudBaseURL,
-                apiKey: key,
-                model: fastCloudModel
-            )
-            activeEngine = .whisperAPI
-            setASRStatus("Cloud ASR (\(fastCloudModel)) is now active!", isSuccess: true)
             onSettingsChanged?()
         } catch {
             setASRStatus(error.localizedDescription, isError: true)

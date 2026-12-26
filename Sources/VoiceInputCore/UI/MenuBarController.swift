@@ -17,6 +17,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     public var onToggleLLM: ((Bool) -> Void)?
     public var onOpenLLMSettings: (() -> Void)?
     public var onOpenASRSettings: (() -> Void)?
+    public var onOpenInbox: (() -> Void)?
     public var onOpenAccessibilitySettings: (() -> Void)?
     public var onOpenMicrophoneSettings: (() -> Void)?
     public var onOpenSpeechSettings: (() -> Void)?
@@ -35,9 +36,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     private let speechItem = NSMenuItem(title: "Grant Speech Recognition Permission…", action: #selector(handleOpenSpeech), keyEquivalent: "")
 
     private var languageMenuItems: [RecognitionLanguage: NSMenuItem] = [:]
-    private var asrEngineMenuItems: [ASREngine: NSMenuItem] = [:]
-    private var hotkeyMenuItems: [PushToTalkKey: NSMenuItem] = [:]
-    private let llmEnableItem = NSMenuItem(title: "Enable LLM Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
+    private let llmEnableItem = NSMenuItem(title: "AI Refinement", action: #selector(handleToggleLLM), keyEquivalent: "")
     private let recentSubmenu = NSMenu(title: "Recent Dictations")
     private var historyObserver: NSObjectProtocol?
 
@@ -97,6 +96,11 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         onMenuWillOpen?()
     }
 
+    /// Clean, Apple-HIG menu bar hierarchy:
+    /// 1. Live status & active engine summary (plus permission actions only when needed)
+    /// 2. Daily quick actions: Language, 1-click AI Refinement toggle, Recent Dictations
+    /// 3. Direct top-level navigation: 青竹传音箱 (Inbox & Clipboard) and Settings… (⌘,)
+    /// 4. About & Quit
     private func buildMenu() {
         statusMenuItem.isEnabled = false
         menu.addItem(statusMenuItem)
@@ -119,26 +123,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        // Speech Engine submenu
-        let engineParent = NSMenuItem(title: "Speech Engine", action: nil, keyEquivalent: "")
-        engineParent.image = NSImage(systemSymbolName: "waveform.and.mic", accessibilityDescription: nil)
-        let engineSubmenu = NSMenu(title: "Speech Engine")
-        engineSubmenu.autoenablesItems = false
-        for engine in ASREngine.allCases {
-            let item = NSMenuItem(title: engine.displayName, action: #selector(handleSelectASREngine(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = engine.rawValue
-            engineSubmenu.addItem(item)
-            asrEngineMenuItems[engine] = item
-        }
-        engineSubmenu.addItem(.separator())
-        let asrSettingsItem = NSMenuItem(title: "Manage Speech Models & Engines…", action: #selector(handleOpenASRSettings), keyEquivalent: "")
-        asrSettingsItem.target = self
-        engineSubmenu.addItem(asrSettingsItem)
-        engineParent.submenu = engineSubmenu
-        menu.addItem(engineParent)
-
-        // Language submenu
+        // 1. Language switcher
         let languageParent = NSMenuItem(title: "Language", action: nil, keyEquivalent: "")
         languageParent.image = NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
         let languageSubmenu = NSMenu(title: "Language")
@@ -153,43 +138,29 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         languageParent.submenu = languageSubmenu
         menu.addItem(languageParent)
 
-        // Push-to-Talk Hotkey submenu
-        let hotkeyParent = NSMenuItem(title: "Push-to-Talk Key", action: nil, keyEquivalent: "")
-        hotkeyParent.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: nil)
-        let hotkeySubmenu = NSMenu(title: "Push-to-Talk Key")
-        hotkeySubmenu.autoenablesItems = false
-        for key in PushToTalkKey.allCases {
-            let item = NSMenuItem(title: key.displayName, action: #selector(handleSelectHotkey(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = key.rawValue
-            hotkeySubmenu.addItem(item)
-            hotkeyMenuItems[key] = item
-        }
-        hotkeyParent.submenu = hotkeySubmenu
-        menu.addItem(hotkeyParent)
-
-        // LLM Refinement submenu (single Settings entry — no redundant top-level duplicate)
-        let llmParent = NSMenuItem(title: "LLM Refinement", action: nil, keyEquivalent: "")
-        llmParent.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
-        let llmSubmenu = NSMenu(title: "LLM Refinement")
-
+        // 2. Direct 1-click AI Refinement toggle
+        llmEnableItem.image = NSImage(systemSymbolName: "sparkles", accessibilityDescription: nil)
         llmEnableItem.target = self
-        llmSubmenu.addItem(llmEnableItem)
-        llmSubmenu.addItem(.separator())
+        menu.addItem(llmEnableItem)
 
-        let llmSettingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenLLMSettings), keyEquivalent: ",")
-        llmSettingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
-        llmSettingsItem.target = self
-        llmSubmenu.addItem(llmSettingsItem)
-
-        llmParent.submenu = llmSubmenu
-        menu.addItem(llmParent)
-
-        // Recent Dictations submenu (1-click copy last 5 transcripts)
+        // 3. Recent Dictations (1-click copy)
         let recentParent = NSMenuItem(title: "Recent Dictations", action: nil, keyEquivalent: "")
         recentParent.image = NSImage(systemSymbolName: "clock.arrow.circlepath", accessibilityDescription: nil)
         recentParent.submenu = recentSubmenu
         menu.addItem(recentParent)
+
+        menu.addItem(.separator())
+
+        // 4. First-class Inbox & Settings entries
+        let inboxItem = NSMenuItem(title: "青竹传音箱 · Inbox & Clipboard…", action: #selector(handleOpenInbox), keyEquivalent: "h")
+        inboxItem.image = NSImage(systemSymbolName: "tray.full", accessibilityDescription: nil)
+        inboxItem.target = self
+        menu.addItem(inboxItem)
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(handleOpenASRSettings), keyEquivalent: ",")
+        settingsItem.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)
+        settingsItem.target = self
+        menu.addItem(settingsItem)
 
         menu.addItem(.separator())
 
@@ -224,36 +195,24 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
 
     public func refreshMenuState() {
         let activeLang = settings.language
-        let lockLanguages: Bool
+        let lockControls: Bool
         switch currentStatus {
         case .recording, .stopping, .refining:
-            lockLanguages = true
+            lockControls = true
         case .idle, .missingPermission:
-            lockLanguages = false
-        }
-
-        let activeEngine = settings.asrEngine
-        for (engine, item) in asrEngineMenuItems {
-            item.state = (engine == activeEngine) ? .on : .off
-            item.isEnabled = !lockLanguages
+            lockControls = false
         }
 
         for (lang, item) in languageMenuItems {
             item.state = (lang == activeLang) ? .on : .off
-            item.isEnabled = !lockLanguages
-        }
-
-        let activeHotkey = settings.pushToTalkKey
-        for (key, item) in hotkeyMenuItems {
-            item.state = (key == activeHotkey) ? .on : .off
-            item.isEnabled = !lockLanguages
+            item.isEnabled = !lockControls
         }
 
         llmEnableItem.state = settings.llmEnabled ? .on : .off
         if settings.llmEnabled && !settings.isLLMConfigured {
-            llmEnableItem.title = "Enable LLM Refinement (Not Configured)"
+            llmEnableItem.title = "AI Refinement (Not Configured)"
         } else {
-            llmEnableItem.title = "Enable LLM Refinement"
+            llmEnableItem.title = "AI Refinement"
         }
 
         accessibilityItem.isHidden = !missingAccessibility
@@ -261,31 +220,39 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         speechItem.isHidden = !missingSpeech
 
         if let notice = lastNotice, !notice.isEmpty {
-            noticeMenuItem.title = "Last notice: \(notice)"
+            noticeMenuItem.title = notice
             noticeMenuItem.isHidden = false
         } else {
             noticeMenuItem.isHidden = true
         }
 
-        let modeLabel: String
-        switch activeEngine {
+        let engineLabel: String
+        switch settings.asrEngine {
         case .localWhisper where settings.isLocalWhisperReady:
-            modeLabel = "Local Whisper • \(activeLang.shortLabel)"
+            engineLabel = "Whisper Metal"
         case .whisperAPI where settings.isWhisperASRConfigured:
-            modeLabel = "Cloud ASR • \(activeLang.shortLabel)"
+            let preset = ASRProviderPreset.detect(from: settings.asrBaseURL)
+            switch preset {
+            case .dashScope: engineLabel = "Qwen3-ASR"
+            case .siliconFlow: engineLabel = "SenseVoice"
+            case .groq: engineLabel = "Groq"
+            case .localWhisper: engineLabel = "LAN Node"
+            default: engineLabel = "Cloud ASR"
+            }
         default:
-            modeLabel = activeLang.shortLabel
+            engineLabel = "Apple Speech"
         }
 
+        let activeHotkey = settings.pushToTalkKey
         switch currentStatus {
         case .idle:
-            statusMenuItem.title = "Hold \(activeHotkey.shortLabel) to Dictate • \(modeLabel)"
+            statusMenuItem.title = "Hold \(activeHotkey.shortLabel) · \(engineLabel) (\(activeLang.shortLabel))"
         case .recording(let sessionLang):
-            statusMenuItem.title = "Recording… (\(sessionLang.shortLabel))"
+            statusMenuItem.title = "Listening… (\(sessionLang.shortLabel))"
         case .stopping:
-            statusMenuItem.title = "Finalizing…"
+            statusMenuItem.title = "Transcribing…"
         case .refining:
-            statusMenuItem.title = "Refining with LLM…"
+            statusMenuItem.title = "Refining with AI…"
         case .missingPermission(let detail):
             statusMenuItem.title = detail
         }
@@ -338,24 +305,12 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
 
-    @objc private func handleSelectASREngine(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let engine = ASREngine(rawValue: raw) else { return }
-        if engine == .localWhisper && !settings.isLocalWhisperReady {
-            onOpenASRSettings?()
-            return
-        }
-        if engine == .whisperAPI && !settings.isWhisperASRConfigured {
-            onOpenASRSettings?()
-            return
-        }
-        settings.asrEngine = engine
-        refreshMenuState()
-        onSelectASREngine?(engine)
-    }
-
     @objc private func handleOpenASRSettings() {
         onOpenASRSettings?()
+    }
+
+    @objc private func handleOpenInbox() {
+        onOpenInbox?()
     }
 
     @objc private func handleSelectLanguage(_ sender: NSMenuItem) {
@@ -366,28 +321,15 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
         onSelectLanguage?(lang)
     }
 
-    @objc private func handleSelectHotkey(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String,
-              let key = PushToTalkKey(rawValue: raw) else { return }
-        settings.pushToTalkKey = key
-        refreshMenuState()
-        onSelectHotkey?(key)
-    }
-
     @objc private func handleToggleLLM() {
         let next = !settings.llmEnabled
         if next && !settings.isLLMConfigured {
-            // Guide user straight into LLM Settings instead of leaving an unconfigured checkmark
             onOpenLLMSettings?()
             return
         }
         settings.llmEnabled = next
         refreshMenuState()
         onToggleLLM?(next)
-    }
-
-    @objc private func handleOpenLLMSettings() {
-        onOpenLLMSettings?()
     }
 
     @objc private func handleOpenAccessibility() {
@@ -423,6 +365,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             item.toolTip = "Click to copy (\(record.engineLabel), \(record.latencyMs) ms)"
             recentSubmenu.addItem(item)
         }
+        recentSubmenu.addItem(.separator())
+        let openInbox = NSMenuItem(title: "Open 青竹传音箱…", action: #selector(handleOpenInbox), keyEquivalent: "")
+        openInbox.target = self
+        recentSubmenu.addItem(openInbox)
     }
 
     @objc private func handleCopyRecent(_ sender: NSMenuItem) {

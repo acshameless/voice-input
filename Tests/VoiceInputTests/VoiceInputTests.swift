@@ -1153,4 +1153,42 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(sm.handleFlagsChanged(keyCode: Int64(kVK_Function), fnFlagPresent: true, hasOtherModifiers: false, timestamp: 5.0), .fnUp(suppressEvent: true))
         XCTAssertFalse(sm.isToggleLocked)
     }
+
+    @MainActor
+    func testVoiceCommandModeTabToggleRewritesSelectedText() async throws {
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        try settings.saveLLMConfiguration(baseURL: "https://api.openai.com/v1", apiKey: "sk-test", model: "gpt-4o-mini")
+        // Note: Command Mode works even when regular llmEnabled is false, as long as LLM API is configured
+        settings.llmEnabled = false
+
+        let speech = MockSpeechRecognizer()
+        speech.stopOutcomesBySession[1] = SpeechRecognitionOutcome(text: "翻译成英文", isFinal: true, timedOut: false)
+        let injector = MockTextInjector()
+        let llm = MockLLMRefiner()
+        llm.result = .success("Hello, world!")
+
+        final class SelectedTextFocusTracker: FocusTracking {
+            var onFrontmostAppChanged: ((pid_t?) -> Void)?
+            func currentFrontmostAppPID() -> pid_t? { 1001 }
+            func readSelectedText() -> String? { "你好，世界！" }
+        }
+        let focus = SelectedTextFocusTracker()
+        let hud = MockHUD()
+
+        let controller = DictationSessionController(
+            settings: settings,
+            speechService: speech,
+            textInjector: injector,
+            llmRefiner: llm,
+            focusTracker: focus,
+            hud: hud
+        )
+
+        controller.handleFnDown()
+        controller.handleTabToggleCommandMode()
+        await controller.handleFnUp()?.value
+
+        XCTAssertEqual(injector.injectedTexts, ["Hello, world!"])
+        XCTAssertEqual(controller.state, .idle)
+    }
 }
