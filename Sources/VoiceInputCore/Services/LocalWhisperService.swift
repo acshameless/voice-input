@@ -187,7 +187,10 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
                 "-l", "auto",
                 "--host", "127.0.0.1",
                 "--port", String(port),
-                "-t", String(max(4, ProcessInfo.processInfo.activeProcessorCount / 2))
+                "-t", String(max(4, ProcessInfo.processInfo.activeProcessorCount / 2)),
+                "--flash-attn",
+                "-bo", "1",
+                "-bs", "1"
             ]
             proc.standardOutput = FileHandle.nullDevice
             proc.standardError = FileHandle.nullDevice
@@ -232,6 +235,9 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
         appendField("response_format", "json")
         appendField("temperature", "0.0")
         appendField("language", languageCode)
+        if languageCode == "auto" || languageCode == "zh" {
+            appendField("prompt", "以下是中文、English、日本語、한국어语音输入，请使用简体中文并保留标点符号。")
+        }
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"file\"; filename=\"audio.wav\"\r\n".data(using: .utf8)!)
         body.append("Content-Type: audio/wav\r\n\r\n".data(using: .utf8)!)
@@ -276,14 +282,21 @@ public final class LocalWhisperService: SpeechRecognizing, @unchecked Sendable {
 
                 let proc = Process()
                 proc.executableURL = cliBin
-                proc.arguments = [
+                var args = [
                     "-m", modelPath,
                     "-f", tempURL.path,
                     "-l", languageCode,
+                    "--flash-attn",
+                    "-bo", "1",
+                    "-bs", "1",
                     "--no-timestamps",
                     "-nt",
                     "-np"
                 ]
+                if languageCode == "auto" || languageCode == "zh" {
+                    args.append(contentsOf: ["--prompt", "以下是中文、English、日本語、한국어语音输入，请使用简体中文并保留标点符号。"])
+                }
+                proc.arguments = args
                 let stdout = Pipe()
                 let stderr = Pipe()
                 proc.standardOutput = stdout

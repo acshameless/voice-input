@@ -177,12 +177,13 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         self.modelManager = modelManager
 
         let window = EditableSettingsWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 584, height: 536),
+            contentRect: NSRect(x: 0, y: 0, width: 596, height: 616),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
         window.title = "VoiceInput Settings"
+        window.backgroundColor = AtelierTheme.settingsBackground
         window.isReleasedWhenClosed = false
         window.level = .floating
         window.center()
@@ -351,12 +352,58 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
 
     private func setupUI() {
         guard let contentView = window?.contentView else { return }
+        contentView.wantsLayer = true
+
+        // Vienna Secession Emerald & Gold Brand Header (aligned with https://voice.shameless.top)
+        let brandBanner = NSBox()
+        brandBanner.boxType = .custom
+        brandBanner.borderWidth = 0
+        brandBanner.fillColor = AtelierTheme.emerald
+        brandBanner.contentViewMargins = .zero
+
+        let brandIcon = NSImageView()
+        brandIcon.image = NSApp.applicationIconImage
+        brandIcon.imageScaling = .scaleProportionallyUpOrDown
+
+        let brandName = NSTextField(labelWithString: "VoiceInput")
+        brandName.font = AtelierTheme.displayFont(size: 18, weight: .bold)
+        brandName.textColor = AtelierTheme.ivory
+
+        let brandTag = NSTextField(labelWithString: "Atelier")
+        brandTag.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        brandTag.textColor = AtelierTheme.goldBright
 
         paneControl.segmentStyle = .automatic
         paneControl.target = self
         paneControl.action = #selector(handlePaneChanged)
 
-        let topDivider = makeRowSeparator()
+        if let bannerContent = brandBanner.contentView {
+            [brandIcon, brandName, brandTag, paneControl].forEach {
+                $0.translatesAutoresizingMaskIntoConstraints = false
+                bannerContent.addSubview($0)
+            }
+            NSLayoutConstraint.activate([
+                brandIcon.leadingAnchor.constraint(equalTo: bannerContent.leadingAnchor, constant: 20),
+                brandIcon.centerYAnchor.constraint(equalTo: bannerContent.centerYAnchor),
+                brandIcon.widthAnchor.constraint(equalToConstant: 28),
+                brandIcon.heightAnchor.constraint(equalToConstant: 28),
+
+                brandName.leadingAnchor.constraint(equalTo: brandIcon.trailingAnchor, constant: 10),
+                brandName.centerYAnchor.constraint(equalTo: bannerContent.centerYAnchor),
+
+                brandTag.leadingAnchor.constraint(equalTo: brandName.trailingAnchor, constant: 6),
+                brandTag.centerYAnchor.constraint(equalTo: brandName.centerYAnchor, constant: 1),
+
+                paneControl.trailingAnchor.constraint(equalTo: bannerContent.trailingAnchor, constant: -20),
+                paneControl.centerYAnchor.constraint(equalTo: bannerContent.centerYAnchor)
+            ])
+        }
+
+        let topGoldRule = NSBox()
+        topGoldRule.boxType = .custom
+        topGoldRule.borderWidth = 0
+        topGoldRule.fillColor = AtelierTheme.gold.withAlphaComponent(0.60)
+
         let bottomDivider = makeRowSeparator()
 
         footerSpinner.style = .spinning
@@ -381,7 +428,7 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         primaryFooterButton.action = #selector(handlePrimaryFooterAction)
 
         [
-            paneControl, topDivider,
+            brandBanner, topGoldRule,
             speechContainer, llmContainer,
             bottomDivider, footerSpinner, footerStatusLabel,
             secondaryFooterButton, primaryFooterButton
@@ -391,20 +438,22 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
         }
 
         NSLayoutConstraint.activate([
-            paneControl.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 14),
-            paneControl.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            brandBanner.topAnchor.constraint(equalTo: contentView.topAnchor),
+            brandBanner.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            brandBanner.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            brandBanner.heightAnchor.constraint(equalToConstant: 56),
 
-            topDivider.topAnchor.constraint(equalTo: paneControl.bottomAnchor, constant: 12),
-            topDivider.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            topDivider.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-            topDivider.heightAnchor.constraint(equalToConstant: 1),
+            topGoldRule.topAnchor.constraint(equalTo: brandBanner.bottomAnchor),
+            topGoldRule.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            topGoldRule.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            topGoldRule.heightAnchor.constraint(equalToConstant: 1.5),
 
-            speechContainer.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
+            speechContainer.topAnchor.constraint(equalTo: topGoldRule.bottomAnchor),
             speechContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             speechContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             speechContainer.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
 
-            llmContainer.topAnchor.constraint(equalTo: topDivider.bottomAnchor),
+            llmContainer.topAnchor.constraint(equalTo: topGoldRule.bottomAnchor),
             llmContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             llmContainer.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             llmContainer.bottomAnchor.constraint(equalTo: bottomDivider.topAnchor),
@@ -1007,9 +1056,9 @@ public final class LLMSettingsWindowController: NSWindowController, NSWindowDele
     private func configureGroupedCard(_ box: NSBox) {
         box.boxType = .custom
         box.cornerRadius = 10
-        box.borderWidth = 0.75
-        box.borderColor = NSColor.separatorColor
-        box.fillColor = NSColor.controlBackgroundColor
+        box.borderWidth = 0.85
+        box.borderColor = AtelierTheme.cardBorder
+        box.fillColor = AtelierTheme.cardBackground
         box.contentViewMargins = .zero
     }
 

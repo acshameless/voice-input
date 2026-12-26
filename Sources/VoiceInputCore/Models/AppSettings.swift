@@ -38,7 +38,7 @@ public final class AppSettings {
     public static let defaultModel = "gpt-4o-mini"
     public static let defaultASRBaseURL = "https://api.groq.com/openai/v1"
     public static let defaultASRModel = "whisper-large-v3-turbo"
-    public static let defaultLocalWhisperModelID = "small"
+    public static let defaultLocalWhisperModelID = "large-v3-turbo-q5_0"
 
     private let defaults: UserDefaults
     private let secretStore: SecretStoring

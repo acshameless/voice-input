@@ -38,15 +38,17 @@ public struct ASRConfiguration: Equatable, Sendable {
 
 public enum ASRProviderPreset: Int, CaseIterable {
     case groq = 0
-    case siliconFlow = 1
-    case openAI = 2
-    case localWhisper = 3
-    case custom = 4
+    case dashScope = 1
+    case siliconFlow = 2
+    case openAI = 3
+    case localWhisper = 4
+    case custom = 5
 
     public var title: String {
         switch self {
-        case .groq: return "Groq (Whisper Large v3 Turbo)"
-        case .siliconFlow: return "SiliconFlow (SenseVoice CJK+EN+JA+KO)"
+        case .groq: return "Groq (Whisper Large v3 Turbo · Fastest)"
+        case .dashScope: return "Alibaba DashScope (Qwen3-ASR · Top CJK+EN+JA+KO)"
+        case .siliconFlow: return "SiliconFlow (SenseVoiceSmall · China Low-Latency)"
         case .openAI: return "OpenAI (GPT-4o Transcribe / Whisper)"
         case .localWhisper: return "Local Whisper HTTP Server"
         case .custom: return "Custom (OpenAI Compatible)"
@@ -56,6 +58,7 @@ public enum ASRProviderPreset: Int, CaseIterable {
     public var baseURL: String? {
         switch self {
         case .groq: return "https://api.groq.com/openai/v1"
+        case .dashScope: return "https://dashscope.aliyuncs.com/compatible-mode/v1"
         case .siliconFlow: return "https://api.siliconflow.cn/v1"
         case .openAI: return "https://api.openai.com/v1"
         case .localWhisper: return "http://localhost:8080/v1"
@@ -66,8 +69,9 @@ public enum ASRProviderPreset: Int, CaseIterable {
     public var suggestedModels: [String] {
         switch self {
         case .groq: return ["whisper-large-v3-turbo", "whisper-large-v3"]
+        case .dashScope: return ["qwen3-asr-flash", "paraformer-v2"]
         case .siliconFlow: return ["FunAudioLLM/SenseVoiceSmall", "TeleAI/TeleSpeechASR"]
-        case .openAI: return ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"]
+        case .openAI: return ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "whisper-1"]
         case .localWhisper: return ["whisper-1", "large-v3-turbo"]
         case .custom: return ["whisper-large-v3-turbo"]
         }
@@ -76,6 +80,7 @@ public enum ASRProviderPreset: Int, CaseIterable {
     public static func detect(from baseURL: String) -> ASRProviderPreset {
         let lower = baseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if lower.contains("api.groq.com") { return .groq }
+        if lower.contains("dashscope.aliyuncs.com") { return .dashScope }
         if lower.contains("siliconflow.cn") { return .siliconFlow }
         if lower.contains("api.openai.com") { return .openAI }
         if lower.contains("localhost") || lower.contains("127.0.0.1") { return .localWhisper }
@@ -163,32 +168,40 @@ public struct LocalWhisperModel: Identifiable, Equatable, Sendable {
 
     public static let catalog: [LocalWhisperModel] = [
         LocalWhisperModel(
+            id: "large-v3-turbo-q5_0",
+            displayName: "Whisper Large v3 Turbo (Q5) ★ Default",
+            filename: "ggml-large-v3-turbo-q5_0.bin",
+            sizeDescription: "547 MB",
+            detailDescription: "Benchmark #1 Speed × Accuracy • ZH/EN/JA/KO • Metal Flash-Attn",
+            expectedMinBytes: 500_000_000
+        ),
+        LocalWhisperModel(
+            id: "large-v3-turbo-q8_0",
+            displayName: "Whisper Large v3 Turbo (Q8)",
+            filename: "ggml-large-v3-turbo-q8_0.bin",
+            sizeDescription: "834 MB",
+            detailDescription: "Highest on-device fidelity • Near-FP16 multilingual accuracy",
+            expectedMinBytes: 750_000_000
+        ),
+        LocalWhisperModel(
+            id: "small",
+            displayName: "Whisper Small",
+            filename: "ggml-small.bin",
+            sizeDescription: "466 MB",
+            detailDescription: "Balanced multilingual • Light memory footprint",
+            expectedMinBytes: 400_000_000
+        ),
+        LocalWhisperModel(
             id: "base",
             displayName: "Whisper Base",
             filename: "ggml-base.bin",
             sizeDescription: "142 MB",
-            detailDescription: "Fast & lightweight • Multilingual (ZH/EN/JA/KO)",
+            detailDescription: "Ultra-lightweight • Fastest download for quick testing",
             expectedMinBytes: 100_000_000
-        ),
-        LocalWhisperModel(
-            id: "small",
-            displayName: "Whisper Small (Recommended)",
-            filename: "ggml-small.bin",
-            sizeDescription: "466 MB",
-            detailDescription: "Balanced speed & accuracy • Great for mixed CJK + English",
-            expectedMinBytes: 400_000_000
-        ),
-        LocalWhisperModel(
-            id: "large-v3-turbo-q5_0",
-            displayName: "Whisper Large v3 Turbo (Q5)",
-            filename: "ggml-large-v3-turbo-q5_0.bin",
-            sizeDescription: "547 MB",
-            detailDescription: "Highest multilingual accuracy • Apple Silicon Metal accelerated",
-            expectedMinBytes: 500_000_000
         )
     ]
 
     public static func find(id: String) -> LocalWhisperModel {
-        catalog.first(where: { $0.id == id }) ?? catalog[1]
+        catalog.first(where: { $0.id == id }) ?? catalog[0]
     }
 }

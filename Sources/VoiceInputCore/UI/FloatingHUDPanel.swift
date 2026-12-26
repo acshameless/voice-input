@@ -68,8 +68,9 @@ public final class FloatingHUDPanel: HUDPresenting {
         effectView.wantsLayer = true
         effectView.layer?.cornerRadius = Self.cornerRadius
         effectView.layer?.masksToBounds = true
-        effectView.layer?.borderWidth = 0.75
-        effectView.layer?.borderColor = NSColor.white.withAlphaComponent(0.18).cgColor
+        effectView.layer?.backgroundColor = AtelierTheme.emerald.withAlphaComponent(0.88).cgColor
+        effectView.layer?.borderWidth = 1.0
+        effectView.layer?.borderColor = AtelierTheme.gold.withAlphaComponent(0.55).cgColor
 
         let statusDotView = NSView(frame: NSRect(
             x: Self.leftPadding,
@@ -79,8 +80,8 @@ public final class FloatingHUDPanel: HUDPresenting {
         ))
         statusDotView.wantsLayer = true
         statusDotView.layer?.cornerRadius = Self.statusDotSize / 2.0
-        statusDotView.layer?.backgroundColor = NSColor.systemRed.cgColor
-        statusDotView.layer?.shadowColor = NSColor.systemRed.cgColor
+        statusDotView.layer?.backgroundColor = AtelierTheme.statusRed.cgColor
+        statusDotView.layer?.shadowColor = AtelierTheme.statusRed.cgColor
         statusDotView.layer?.shadowOpacity = 0.85
         statusDotView.layer?.shadowRadius = 4.0
         statusDotView.layer?.shadowOffset = .zero
@@ -95,7 +96,7 @@ public final class FloatingHUDPanel: HUDPresenting {
 
         let textLabel = NSTextField(labelWithString: "")
         textLabel.font = NSFont.systemFont(ofSize: 15, weight: .medium)
-        textLabel.textColor = NSColor.labelColor
+        textLabel.textColor = AtelierTheme.ivory
         textLabel.lineBreakMode = .byTruncatingHead
         textLabel.maximumNumberOfLines = 1
         textLabel.usesSingleLineMode = true
@@ -134,7 +135,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         hideGeneration += 1
         currentTextWidth = Self.minTextWidth
         textLabel.stringValue = placeholder
-        textLabel.textColor = NSColor.secondaryLabelColor
+        textLabel.textColor = AtelierTheme.ivoryMuted
 
         applyAccessibilityMaterialIfNeeded()
         panel.setAccessibilityRole(.popover)
@@ -142,7 +143,7 @@ public final class FloatingHUDPanel: HUDPresenting {
 
         let targetFrame = centeredFrame(forTextWidth: Self.minTextWidth)
         panel.setFrame(targetFrame, display: true)
-        setStatusDot(color: .systemRed, pulsing: true)
+        setStatusDot(color: AtelierTheme.statusRed, pulsing: true)
         waveformView.startAnimating()
         waveformView.setMode(.recording)
 
@@ -157,11 +158,11 @@ public final class FloatingHUDPanel: HUDPresenting {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             textLabel.stringValue = "Listening…"
-            textLabel.textColor = NSColor.secondaryLabelColor
+            textLabel.textColor = AtelierTheme.ivoryMuted
             animateWidthIfNeeded(for: "Listening…")
         } else {
             textLabel.stringValue = trimmed
-            textLabel.textColor = NSColor.labelColor
+            textLabel.textColor = AtelierTheme.ivory
             animateWidthIfNeeded(for: trimmed)
         }
     }
@@ -169,20 +170,20 @@ public final class FloatingHUDPanel: HUDPresenting {
     public func showRefining() {
         noticeDismissTask?.cancel()
         noticeDismissTask = nil
-        setStatusDot(color: .systemBlue, pulsing: true)
+        setStatusDot(color: AtelierTheme.goldBright, pulsing: true)
         waveformView.setMode(.refining)
         textLabel.stringValue = "Refining…"
-        textLabel.textColor = NSColor.secondaryLabelColor
+        textLabel.textColor = AtelierTheme.goldBright
         animateWidthIfNeeded(for: "Refining…")
     }
 
     public func showTemporarySuccess(_ message: String) {
         noticeDismissTask?.cancel()
         hideGeneration += 1
-        setStatusDot(color: .systemGreen, pulsing: false)
+        setStatusDot(color: AtelierTheme.statusGreen, pulsing: false)
         waveformView.stopAnimating()
         textLabel.stringValue = message
-        textLabel.textColor = NSColor.systemGreen
+        textLabel.textColor = AtelierTheme.statusGreen
 
         if displayState == .showing {
             animateWidthIfNeeded(for: message)
@@ -357,14 +358,14 @@ public final class FloatingHUDPanel: HUDPresenting {
         let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
         if reduceTransparency {
             effectView.state = .inactive
-            effectView.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            effectView.layer?.borderColor = NSColor.separatorColor.cgColor
-            effectView.layer?.borderWidth = 1.0
+            effectView.layer?.backgroundColor = AtelierTheme.emeraldDeep.cgColor
+            effectView.layer?.borderColor = AtelierTheme.gold.withAlphaComponent(0.70).cgColor
+            effectView.layer?.borderWidth = 1.25
         } else {
             effectView.state = .active
-            effectView.layer?.backgroundColor = nil
-            effectView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.16).cgColor
-            effectView.layer?.borderWidth = 0.75
+            effectView.layer?.backgroundColor = AtelierTheme.emerald.withAlphaComponent(0.88).cgColor
+            effectView.layer?.borderColor = AtelierTheme.gold.withAlphaComponent(0.55).cgColor
+            effectView.layer?.borderWidth = 1.0
         }
     }
 

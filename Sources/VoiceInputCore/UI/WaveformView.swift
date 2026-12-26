@@ -177,10 +177,8 @@ public final class WaveformView: NSView {
         currentAlpha = alpha
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        var resolvedColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            resolvedColor = NSColor.labelColor.withAlphaComponent(alpha).cgColor
-        }
+        let baseColor = (mode == .recording) ? AtelierTheme.goldBright : AtelierTheme.gold
+        let resolvedColor = baseColor.withAlphaComponent(alpha).cgColor
         for bar in barLayers {
             bar.backgroundColor = resolvedColor
         }

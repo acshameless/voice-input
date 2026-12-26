@@ -810,6 +810,7 @@ final class VoiceInputTests: XCTestCase {
         }
 
         XCTAssertEqual(ASRProviderPreset.detect(from: "https://api.groq.com/openai/v1"), .groq)
+        XCTAssertEqual(ASRProviderPreset.detect(from: "https://dashscope.aliyuncs.com/compatible-mode/v1"), .dashScope)
         XCTAssertEqual(ASRProviderPreset.detect(from: "https://api.siliconflow.cn/v1"), .siliconFlow)
         XCTAssertEqual(ASRProviderPreset.detect(from: "https://api.openai.com/v1"), .openAI)
         XCTAssertEqual(ASRProviderPreset.detect(from: "http://127.0.0.1:8080/v1"), .localWhisper)
@@ -845,10 +846,12 @@ final class VoiceInputTests: XCTestCase {
     }
 
     func testLocalWhisperCatalogManagerAndTranscriptCleaning() throws {
-        XCTAssertEqual(LocalWhisperModel.catalog.count, 3)
+        XCTAssertEqual(LocalWhisperModel.catalog.count, 4)
+        XCTAssertEqual(LocalWhisperModel.catalog.first?.id, "large-v3-turbo-q5_0")
         XCTAssertEqual(LocalWhisperModel.find(id: "base").filename, "ggml-base.bin")
         XCTAssertEqual(LocalWhisperModel.find(id: "small").filename, "ggml-small.bin")
         XCTAssertEqual(LocalWhisperModel.find(id: "large-v3-turbo-q5_0").filename, "ggml-large-v3-turbo-q5_0.bin")
+        XCTAssertEqual(LocalWhisperModel.find(id: "large-v3-turbo-q8_0").filename, "ggml-large-v3-turbo-q8_0.bin")
 
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("voiceinput-models-test-\(UUID().uuidString)", isDirectory: true)
@@ -876,9 +879,9 @@ final class VoiceInputTests: XCTestCase {
         XCTAssertEqual(LocalWhisperService.cleanTranscript("  Hello 世界 こんにちは 안녕하세요 \n"), "Hello 世界 こんにちは 안녕하세요")
 
         let settings = AppSettings(defaults: defaults, secretStore: secretStore)
-        XCTAssertEqual(settings.localWhisperModelID, "small")
-        settings.localWhisperModelID = "large-v3-turbo-q5_0"
-        XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).localWhisperModelID, "large-v3-turbo-q5_0")
+        XCTAssertEqual(settings.localWhisperModelID, "large-v3-turbo-q5_0")
+        settings.localWhisperModelID = "large-v3-turbo-q8_0"
+        XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).localWhisperModelID, "large-v3-turbo-q8_0")
 
         // ModelDownloadSource URLs & persistence
         let small = LocalWhisperModel.find(id: "small")
