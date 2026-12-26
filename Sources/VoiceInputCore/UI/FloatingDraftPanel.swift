@@ -25,7 +25,13 @@ public final class FloatingDraftPanel {
         if panel == nil {
             let hosting = NSHostingController(rootView: DraftPadView(
                 vm: viewModel,
-                onInteract: { [weak self] in self?.cancelAutoDismiss() },
+                onHoverChanged: { [weak self] hovering in
+                    if hovering {
+                        self?.cancelAutoDismiss()
+                    } else {
+                        self?.scheduleAutoDismiss(after: 1.6)
+                    }
+                },
                 onCopy: { [weak self] in self?.copyCurrentText() },
                 onClear: { [weak self] in self?.clearAndHide() },
                 onClose: { [weak self] in self?.hide() }
@@ -56,9 +62,15 @@ public final class FloatingDraftPanel {
             panel?.animator().alphaValue = 1.0
         }
 
-        // Automatically dismiss after the user sees it unless they hover/interact to edit
+        // Automatically dismiss after the user sees it; restarts cleanly when hover ends
+        scheduleAutoDismiss(after: autoDismissSeconds)
+    }
+
+    public func scheduleAutoDismiss(after seconds: TimeInterval) {
+        autoDismissTask?.cancel()
+        let capturedGen = showGeneration
         autoDismissTask = Task { @MainActor [weak self] in
-            let nanos = UInt64(max(1.0, autoDismissSeconds) * 1_000_000_000)
+            let nanos = UInt64(max(0.6, seconds) * 1_000_000_000)
             try? await Task.sleep(nanoseconds: nanos)
             guard let self = self, !Task.isCancelled, self.showGeneration == capturedGen else { return }
             self.hide()
@@ -120,7 +132,7 @@ private final class DraftPadViewModel: ObservableObject {
 
 private struct DraftPadView: View {
     @ObservedObject var vm: DraftPadViewModel
-    let onInteract: () -> Void
+    let onHoverChanged: (Bool) -> Void
     let onCopy: () -> Void
     let onClear: () -> Void
     let onClose: () -> Void
@@ -203,7 +215,7 @@ private struct DraftPadView: View {
                 .stroke(goldBright.opacity(0.55), lineWidth: 1)
         )
         .onHover { hovering in
-            if hovering { onInteract() }
+            onHoverChanged(hovering)
         }
     }
 }
