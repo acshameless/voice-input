@@ -33,12 +33,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         bindCallbacks()
         fnMonitor.setHotkey(settings.pushToTalkKey)
         startPermissionsAndMonitor()
+        speechService.prewarm(language: settings.language)
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
         accessibilityPollTimer?.invalidate()
         fnMonitor.stop()
         sessionController?.handleFnCancel()
+        speechService.shutdown()
     }
 
     /// Provides standard Edit shortcuts (Cmd+A/C/V/X/Z) in LSUIElement windows such as Settings.
@@ -96,8 +98,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         menuBar.onSelectASREngine = { [weak self] _ in
-            self?.settingsWindowController?.syncEnabledState()
-            self?.refreshPermissionWarnings()
+            guard let self = self else { return }
+            self.settingsWindowController?.syncEnabledState()
+            self.refreshPermissionWarnings()
+            self.speechService.prewarm(language: self.settings.language)
+        }
+
+        menuBar.onSelectLanguage = { [weak self] lang in
+            self?.speechService.prewarm(language: lang)
         }
 
         menuBar.onToggleLLM = { [weak self] _ in
@@ -152,12 +160,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshPermissionWarnings() {
-        let usingWhisper = (settings.asrEngine == .whisperAPI && settings.isWhisperASRConfigured)
+        let usingNonApple = settings.isUsingNonAppleASR
         let states = SpeechRecognizerService.currentPermissionStates()
         let axMissing = !FnKeyMonitor.isAccessibilityGranted(prompt: false)
         let tapInactive = !fnMonitor.isTapActive
         let micMissing = states.microphone != .authorized
-        let speechMissing = !usingWhisper && states.speech != .authorized
+        let speechMissing = !usingNonApple && states.speech != .authorized
 
         menuBar.setPermissionWarnings(
             accessibility: axMissing || tapInactive,
@@ -220,8 +228,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindowController == nil {
             let controller = LLMSettingsWindowController(settings: settings, refiner: llmRefiner)
             controller.onSettingsSaved = { [weak self] in
-                self?.menuBar.refreshMenuState()
-                self?.refreshPermissionWarnings()
+                guard let self = self else { return }
+                self.menuBar.refreshMenuState()
+                self.refreshPermissionWarnings()
+                self.speechService.prewarm(language: self.settings.language)
             }
             settingsWindowController = controller
         }
@@ -243,10 +253,10 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleFnDownWithPermissionCheck() {
-        let usingWhisper = (settings.asrEngine == .whisperAPI && settings.isWhisperASRConfigured)
+        let usingNonApple = settings.isUsingNonAppleASR
         let states = SpeechRecognizerService.currentPermissionStates()
 
-        if states.microphone == .notDetermined || (!usingWhisper && states.speech == .notDetermined) {
+        if states.microphone == .notDetermined || (!usingNonApple && states.speech == .notDetermined) {
             NSApp.activate(ignoringOtherApps: true)
             Task { @MainActor [weak self] in
                 _ = await SpeechRecognizerService.requestPermissions()
@@ -262,7 +272,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        if !usingWhisper && states.speech == .denied {
+        if !usingNonApple && states.speech == .denied {
             refreshPermissionWarnings()
             menuBar.setNotice("Speech Recognition permission denied")
             hudPanel.showTemporaryNotice("Speech permission denied")

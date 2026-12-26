@@ -33,9 +33,9 @@ public enum WhisperASRError: LocalizedError, Equatable {
     }
 }
 
-/// Multilingual ASR service using OpenAI-compatible `/audio/transcriptions` (Groq Whisper,
-/// OpenAI gpt-4o-transcribe/whisper-1, SiliconFlow SenseVoiceSmall, or local whisper.cpp server).
-/// Records 16kHz mono 16-bit PCM WAV in memory while driving real-time RMS audio levels.
+/// Multilingual Cloud ASR service using OpenAI-compatible `/audio/transcriptions` (Groq Whisper,
+/// OpenAI gpt-4o-transcribe/whisper-1, SiliconFlow SenseVoiceSmall, or local whisper HTTP server).
+/// Uses `FastPCMAudioRecorder` for instant key-down capture with zero MainActor blocking.
 public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Sendable {
     public var onPartialResult: ((UInt64, String) -> Void)?
     public var onAudioLevel: ((UInt64, Double) -> Void)?
@@ -43,17 +43,17 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
 
     private let settings: AppSettings
     private let session: URLSession
+    private let recorder: FastPCMAudioRecorder
     private let stateQueue = DispatchQueue(label: "com.voiceinput.whisper.state")
-
-    private var audioEngine: AVAudioEngine?
-    private var pcmSamples: [Int16] = []
     private var currentSessionID: UInt64 = 0
-    private var isRecording = false
 
-    private static let targetSampleRate: Double = 16_000
-
-    public init(settings: AppSettings = .shared, session: URLSession? = nil) {
+    public init(
+        settings: AppSettings = .shared,
+        recorder: FastPCMAudioRecorder = FastPCMAudioRecorder(),
+        session: URLSession? = nil
+    ) {
         self.settings = settings
+        self.recorder = recorder
         if let session = session {
             self.session = session
         } else {
@@ -62,6 +62,10 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
             config.timeoutIntervalForResource = 30
             self.session = URLSession(configuration: config)
         }
+    }
+
+    public func prewarm() {
+        recorder.prewarm()
     }
 
     public static func validatedTranscriptionURL(baseURL: String) throws -> URL {
@@ -76,7 +80,6 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
             endpointString = stripped + "/audio/transcriptions"
         }
 
-        // Reuse the same HTTPS / loopback policy as LLMRefiner
         do {
             _ = try LLMRefiner.validatedEndpointURL(baseURL: stripped)
         } catch LLMRefinerError.insecureBaseURL {
@@ -92,7 +95,7 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
     }
 
     public func startRecording(language: RecognitionLanguage) throws -> UInt64 {
-        _ = language // Multilingual Whisper/SenseVoice auto-detects mixed languages
+        _ = language
         let micGranted = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         guard micGranted else { throw WhisperASRError.microphoneNotAuthorized }
 
@@ -106,123 +109,34 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
         }
 
         let sessionID: UInt64 = stateQueue.sync {
-            cleanupLocked()
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
-            pcmSamples.removeAll(keepingCapacity: true)
-            isRecording = false
             return currentSessionID
         }
 
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
-        guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
-            throw WhisperASRError.audioEngineFailed("Audio input device format is invalid.")
-        }
-
-        guard let targetFormat = AVAudioFormat(
-            commonFormat: .pcmFormatInt16,
-            sampleRate: Self.targetSampleRate,
-            channels: 1,
-            interleaved: true
-        ), let converter = AVAudioConverter(from: inputFormat, to: targetFormat) else {
-            throw WhisperASRError.audioEngineFailed("Unable to initialize 16kHz PCM converter.")
-        }
-
-        inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { [weak self] buffer, _ in
-            guard let self = self else { return }
-
-            let level = SpeechRecognizerService.normalizedRMSLevel(from: buffer)
-            DispatchQueue.main.async {
-                guard self.isActiveSession(sessionID) else { return }
-                self.onAudioLevel?(sessionID, level)
+        recorder.start(
+            sessionID: sessionID,
+            onAudioLevel: { [weak self] level in
+                self?.onAudioLevel?(sessionID, level)
+            },
+            onError: { [weak self] error in
+                self?.onError?(sessionID, error)
             }
-
-            let ratio = Self.targetSampleRate / inputFormat.sampleRate
-            let outCapacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * ratio)) + 16
-            guard let converted = AVAudioPCMBuffer(pcmFormat: targetFormat, frameCapacity: outCapacity) else {
-                return
-            }
-
-            var consumed = false
-            var convError: NSError?
-            let status = converter.convert(to: converted, error: &convError) { _, outStatus in
-                if consumed {
-                    outStatus.pointee = .noDataNow
-                    return nil
-                }
-                consumed = true
-                outStatus.pointee = .haveData
-                return buffer
-            }
-
-            guard status != .error, convError == nil,
-                  let int16Data = converted.int16ChannelData?[0] else {
-                return
-            }
-
-            let count = Int(converted.frameLength)
-            if count > 0 {
-                let slice = UnsafeBufferPointer(start: int16Data, count: count)
-                self.stateQueue.async {
-                    guard self.currentSessionID == sessionID, self.isRecording else { return }
-                    self.pcmSamples.append(contentsOf: slice)
-                }
-            }
-        }
-
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            inputNode.removeTap(onBus: 0)
-            engine.stop()
-            throw WhisperASRError.audioEngineFailed(error.localizedDescription)
-        }
-
-        stateQueue.sync {
-            guard self.currentSessionID == sessionID else {
-                engine.inputNode.removeTap(onBus: 0)
-                engine.stop()
-                return
-            }
-            self.audioEngine = engine
-            self.isRecording = true
-        }
-
-        DispatchQueue.main.async { [weak self] in
-            guard let self = self, self.isActiveSession(sessionID) else { return }
-            self.onPartialResult?(sessionID, "Recording (Multilingual)…")
-        }
+        )
 
         return sessionID
     }
 
     public func stopRecording(sessionID: UInt64) async -> SpeechRecognitionOutcome {
-        let samples: [Int16] = stateQueue.sync {
-            guard currentSessionID == sessionID, isRecording else {
-                return []
-            }
-            isRecording = false
-            if let engine = audioEngine {
-                engine.inputNode.removeTap(onBus: 0)
-                if engine.isRunning {
-                    engine.stop()
-                }
-            }
-            audioEngine = nil
-            let captured = pcmSamples
-            pcmSamples.removeAll(keepingCapacity: false)
-            return captured
-        }
-
-        // Ignore ultra-short accidental taps (< 0.15s of audio)
-        guard samples.count >= Int(Self.targetSampleRate * 0.15) else {
+        let samples = await recorder.stop(sessionID: sessionID)
+        guard samples.count >= Int(FastPCMAudioRecorder.targetSampleRate * 0.15) else {
             return SpeechRecognitionOutcome(text: "", isFinal: true, timedOut: false)
         }
 
-        let wavData = Self.encodeWAV(samples: samples, sampleRate: Int(Self.targetSampleRate))
+        let wavData = Self.encodeWAV(
+            samples: samples,
+            sampleRate: Int(FastPCMAudioRecorder.targetSampleRate)
+        )
         let config = settings.asrConfiguration
 
         do {
@@ -244,26 +158,8 @@ public final class WhisperTranscriptionService: SpeechRecognizing, @unchecked Se
             }
             currentSessionID &+= 1
             if currentSessionID == 0 { currentSessionID = 1 }
-            cleanupLocked()
         }
-    }
-
-    private func isActiveSession(_ sessionID: UInt64) -> Bool {
-        stateQueue.sync {
-            currentSessionID == sessionID && isRecording
-        }
-    }
-
-    private func cleanupLocked() {
-        isRecording = false
-        if let engine = audioEngine {
-            engine.inputNode.removeTap(onBus: 0)
-            if engine.isRunning {
-                engine.stop()
-            }
-        }
-        audioEngine = nil
-        pcmSamples.removeAll(keepingCapacity: false)
+        recorder.cancel(sessionID: sessionID)
     }
 
     public func transcribeWAV(wavData: Data, configuration: ASRConfiguration) async throws -> String {

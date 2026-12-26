@@ -841,4 +841,41 @@ final class VoiceInputTests: XCTestCase {
         let transcript = try await service.transcribeWAV(wavData: wav, configuration: asrConfig)
         XCTAssertEqual(transcript, "我在用 VoiceInput，like とても便利だし 정말 좋아요!")
     }
+
+    func testLocalWhisperCatalogManagerAndTranscriptCleaning() throws {
+        XCTAssertEqual(LocalWhisperModel.catalog.count, 3)
+        XCTAssertEqual(LocalWhisperModel.find(id: "base").filename, "ggml-base.bin")
+        XCTAssertEqual(LocalWhisperModel.find(id: "small").filename, "ggml-small.bin")
+        XCTAssertEqual(LocalWhisperModel.find(id: "large-v3-turbo-q5_0").filename, "ggml-large-v3-turbo-q5_0.bin")
+
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("voiceinput-models-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let manager = LocalASRModelManager(modelsDirectory: tempDir)
+        let tinyModel = LocalWhisperModel(
+            id: "tiny-test",
+            displayName: "Tiny Test",
+            filename: "ggml-tiny-test.bin",
+            sizeDescription: "1 KB",
+            detailDescription: "Test model",
+            expectedMinBytes: 100
+        )
+
+        XCTAssertFalse(manager.isInstalled(tinyModel))
+        let fileURL = manager.modelURL(for: tinyModel)
+        try Data(repeating: 0xAB, count: 128).write(to: fileURL)
+        XCTAssertTrue(manager.isInstalled(tinyModel))
+
+        try manager.deleteModel(tinyModel)
+        XCTAssertFalse(manager.isInstalled(tinyModel))
+
+        XCTAssertEqual(LocalWhisperService.cleanTranscript("  [BLANK_AUDIO]  "), "")
+        XCTAssertEqual(LocalWhisperService.cleanTranscript("  Hello 世界 こんにちは 안녕하세요 \n"), "Hello 世界 こんにちは 안녕하세요")
+
+        let settings = AppSettings(defaults: defaults, secretStore: secretStore)
+        XCTAssertEqual(settings.localWhisperModelID, "small")
+        settings.localWhisperModelID = "large-v3-turbo-q5_0"
+        XCTAssertEqual(AppSettings(defaults: defaults, secretStore: secretStore).localWhisperModelID, "large-v3-turbo-q5_0")
+    }
 }

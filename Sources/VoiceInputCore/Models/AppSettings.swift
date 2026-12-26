@@ -19,6 +19,7 @@ public final class AppSettings {
         public static let language = "VoiceInput.recognitionLanguage"
         public static let pushToTalkKey = "VoiceInput.pushToTalkKey"
         public static let asrEngine = "VoiceInput.asrEngine"
+        public static let localWhisperModelID = "VoiceInput.localWhisperModelID"
         public static let asrBaseURL = "VoiceInput.asrBaseURL"
         public static let asrAPIKey = "VoiceInput.asrAPIKey"
         public static let asrModel = "VoiceInput.asrModel"
@@ -32,6 +33,7 @@ public final class AppSettings {
     public static let defaultModel = "gpt-4o-mini"
     public static let defaultASRBaseURL = "https://api.groq.com/openai/v1"
     public static let defaultASRModel = "whisper-large-v3-turbo"
+    public static let defaultLocalWhisperModelID = "small"
 
     private let defaults: UserDefaults
     private let secretStore: SecretStoring
@@ -84,6 +86,28 @@ public final class AppSettings {
         set {
             defaults.set(newValue.rawValue, forKey: Keys.asrEngine)
         }
+    }
+
+    public var localWhisperModelID: String {
+        get {
+            if let value = defaults.string(forKey: Keys.localWhisperModelID), !value.isEmpty {
+                return value
+            }
+            return Self.defaultLocalWhisperModelID
+        }
+        set {
+            defaults.set(newValue, forKey: Keys.localWhisperModelID)
+        }
+    }
+
+    public var isLocalWhisperReady: Bool {
+        LocalASRModelManager.isRuntimeAvailable &&
+        LocalASRModelManager.shared.installedModelURL(id: localWhisperModelID) != nil
+    }
+
+    public var isUsingNonAppleASR: Bool {
+        (asrEngine == .localWhisper && isLocalWhisperReady) ||
+        (asrEngine == .whisperAPI && isWhisperASRConfigured)
     }
 
     public var asrBaseURL: String {

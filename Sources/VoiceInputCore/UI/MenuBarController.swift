@@ -101,7 +101,7 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             asrEngineMenuItems[engine] = item
         }
         engineSubmenu.addItem(.separator())
-        let asrSettingsItem = NSMenuItem(title: "Configure Multilingual ASR…", action: #selector(handleOpenASRSettings), keyEquivalent: "")
+        let asrSettingsItem = NSMenuItem(title: "Manage Speech Models & Engines…", action: #selector(handleOpenASRSettings), keyEquivalent: "")
         asrSettingsItem.target = self
         engineSubmenu.addItem(asrSettingsItem)
         engineParent.submenu = engineSubmenu
@@ -230,9 +230,15 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
             noticeMenuItem.isHidden = true
         }
 
-        let modeLabel = (activeEngine == .whisperAPI && settings.isWhisperASRConfigured)
-            ? "Multilingual"
-            : activeLang.shortLabel
+        let modeLabel: String
+        switch activeEngine {
+        case .localWhisper where settings.isLocalWhisperReady:
+            modeLabel = "Local Whisper"
+        case .whisperAPI where settings.isWhisperASRConfigured:
+            modeLabel = "Cloud ASR"
+        default:
+            modeLabel = activeLang.shortLabel
+        }
 
         switch currentStatus {
         case .idle:
@@ -298,6 +304,10 @@ public final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func handleSelectASREngine(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String,
               let engine = ASREngine(rawValue: raw) else { return }
+        if engine == .localWhisper && !settings.isLocalWhisperReady {
+            onOpenASRSettings?()
+            return
+        }
         if engine == .whisperAPI && !settings.isWhisperASRConfigured {
             onOpenASRSettings?()
             return

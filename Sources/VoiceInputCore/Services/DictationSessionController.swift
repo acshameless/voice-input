@@ -183,7 +183,7 @@ public final class DictationSessionController {
         // Synchronously transition to .stopping so repeated Fn Up cannot re-enter
         state = .stopping(sessionID: sessionID)
         let capturedTargetPID = targetAppPID
-        if settings.asrEngine == .whisperAPI && settings.isWhisperASRConfigured {
+        if settings.isUsingNonAppleASR {
             hud.updateTranscript("Transcribing…")
         }
 

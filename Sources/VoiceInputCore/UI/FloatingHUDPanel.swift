@@ -16,9 +16,9 @@ public final class FloatingHUDPanel: HUDPresenting {
     private static let rightPadding: CGFloat = 20
     private static let bottomMargin: CGFloat = 88
 
-    private static let entryDuration: TimeInterval = 0.35
-    private static let resizeDuration: TimeInterval = 0.25
-    private static let exitDuration: TimeInterval = 0.22
+    private static let entryDuration: TimeInterval = 0.20
+    private static let resizeDuration: TimeInterval = 0.22
+    private static let exitDuration: TimeInterval = 0.18
 
     private let panel: NSPanel
     private let effectView: NSVisualEffectView
@@ -335,10 +335,10 @@ public final class FloatingHUDPanel: HUDPresenting {
         let spring = CASpringAnimation(keyPath: "transform")
         spring.fromValue = NSValue(caTransform3D: startTransform)
         spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-        spring.mass = 0.8
-        spring.stiffness = 280
-        spring.damping = 20
-        spring.initialVelocity = 2.0
+        spring.mass = 0.7
+        spring.stiffness = 380
+        spring.damping = 24
+        spring.initialVelocity = 3.0
         spring.duration = Self.entryDuration
         spring.fillMode = .forwards
         spring.isRemovedOnCompletion = true
@@ -347,7 +347,7 @@ public final class FloatingHUDPanel: HUDPresenting {
         layer.add(spring, forKey: "hudEntrySpring")
 
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.entryDuration * 0.65
+            context.duration = 0.10
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             panel.animator().alphaValue = 1.0
         }
